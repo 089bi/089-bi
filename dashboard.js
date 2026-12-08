@@ -1,0 +1,508 @@
+(() => {
+  "use strict";
+
+  const $ = selector => document.querySelector(selector);
+  const taipei = "Asia/Taipei";
+  const dateKey = new Intl.DateTimeFormat("en-CA", {timeZone: taipei, year: "numeric", month: "2-digit", day: "2-digit"});
+  const dayName = new Intl.DateTimeFormat("zh-TW", {timeZone: taipei, weekday: "short"});
+  const hourMinute = new Intl.DateTimeFormat("en-GB", {timeZone: taipei, hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+  const shortTime = timestamp => `${dateKey.format(timestamp).slice(5).replace("-", "/")} ${hourMinute.format(timestamp)}`;
+  const probability = p => Number.isFinite(p) ? `${(p * 100).toFixed(1)}%` : "—";
+  const signed = number => `${number > 0 ? "+" : ""}${number.toFixed(1)}`;
+  const winLabels = nba => nba ? ["主勝", "客勝"] : ["主勝", "和局", "客勝"];
+  const sideNames = {home: "主勝", away: "客勝", draw: "和局", over: "大分", under: "小分"};
+  const day = 86_400_000;
+  const upcoming = "upcoming";
+  const hosted = location.protocol !== "file:" && location.pathname.startsWith("/dashboard/");
+  let report = window.PREGAME_REPORT;
+  let filter = "all";
+  let selected = "";
+  let selectedDate = upcoming;
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function reportIsValid(data) {
+    return data?.version === 1 && typeof data.date === "string" && Number.isFinite(data.updated) &&
+      Number.isFinite(data.from) && Number.isFinite(data.to) && Array.isArray(data.groups) &&
+      data.groups.every(group => typeof group.key === "string" && Array.isArray(group.rows));
+  }
+
+  function showNotice(message) {
+    const field = $("#stale");
+    field.textContent = message;
+    field.hidden = !message;
+  }
+
+  function showReportCaption() {
+    $("#report-date").textContent = `${report.date.replaceAll("-", ".")} ${dayName.format(report.from)}`;
+    $("#report-window").textContent = report.calendarTo ?
+      `賽程 ${dateKey.format(report.calendarFrom).slice(5).replace("-", "/")} 至 ${dateKey.format(report.calendarTo - 1).slice(5).replace("-", "/")}` :
+      `${shortTime(report.from)} 至 ${shortTime(report.to)}`;
+    $("#updated").textContent = `資料整理 ${report.date === dateKey.format(report.updated) ? shortTime(report.updated) :
+      `${dateKey.format(report.updated)} ${hourMinute.format(report.updated)}`}`;
+    const currentDate = dateKey.format(Date.now() - 16 * 3_600_000);
+    showNotice(report.date < currentDate ? `目前顯示 ${report.date} 的最近一份報告。` : "");
+  }
+
+  function leagueTag(group) {
+    return el("span", `league-tag ${group.key}`, group.name);
+  }
+
+  function teamLabel({name, original}, away) {
+    const team = el("div", `team${away ? " away" : ""}`);
+    const tokens = (original ?? name).match(/[\p{L}\d]+/gu) ?? [];
+    const letters = tokens.length < 2 ? (tokens[0] ?? "").slice(0, 3) :
+      tokens.slice(0, 3).map(word => word[0]).join("");
+    const badge = el("span", "team-badge", letters.toUpperCase());
+    badge.setAttribute("aria-hidden", "true");
+    const label = el("span", "team-name", name);
+    if (original && name !== original) label.title = original;
+    team.append(badge, label);
+    return team;
+  }
+
+  function fixtureStatus(row) {
+    if (row.status === "completed") return "完賽";
+    if (row.status === "live") return "擷取時進行中";
+    if (row.status === "postponed") return "延期";
+    if (row.status === "canceled") return "取消";
+    if (row.status === "tbd") return row.timeKnown ? "對戰安排待定" : "時間待定";
+    return row.time <= Date.now() ? "已到開賽時間" : "未開賽";
+  }
+
+  function kickoffText(row) {
+    return row.timeKnown === false ? dateKey.format(row.time).slice(5).replace("-", "/") : shortTime(row.time);
+  }
+
+  function winBar(values) {
+    const root = el("div", "probability");
+    const labels = el("div", "prob-labels");
+    const segments = el("div", "segments");
+    segments.setAttribute("aria-hidden", "true");
+    values.forEach((value, index) => {
+      const label = el("span", "", winLabels(values.length === 2)[index]);
+      label.append(el("strong", "", probability(value)));
+      labels.append(label);
+      const segment = el("span", index === 0 ? "" : (index === values.length - 1 ? "away-segment" : "middle"));
+      segment.style.flexGrow = String(Math.max(0, value));
+      segments.append(segment);
+    });
+    root.append(labels, segments);
+    return root;
+  }
+
+  function selectMatch(id) {
+    selected = id;
+    for (const button of $("#matches").querySelectorAll(".match")) {
+      const active = button.dataset.id === selected;
+      button.classList.toggle("selected", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    renderDetail(visibleMatches().find(item => item.id === id));
+    if (matchMedia("(max-width: 760px)").matches) {
+      const detail = $("#detail");
+      detail.focus({preventScroll: true});
+      detail.scrollIntoView({block: "start", behavior: "instant"});
+    }
+  }
+
+  function matchCard({row, group, id}) {
+    const card = el("button", `match${id === selected ? " selected" : ""}`);
+    card.type = "button";
+    card.dataset.id = id;
+    card.setAttribute("aria-pressed", String(id === selected));
+    card.setAttribute("aria-controls", "detail");
+    const header = el("div", "match-header");
+    header.append(leagueTag(group), el("time", "kickoff", kickoffText(row)));
+    const teams = el("div", "teams");
+    teams.append(teamLabel(row.home, false), el("span", "versus", row.observedScore?.join("–") ?? "VS"), teamLabel(row.away, true));
+    card.append(header, teams);
+    if (row.estimate) {
+      card.append(winBar(row.estimate.win));
+    } else {
+      const text = row.evaluation?.status === "settled" ? "完賽・已核對預測" : row.status === "scheduled" && row.time > Date.now() ?
+        (row.time < (report.forecastThrough ?? report.to) ? "預測資料不足" : "賽程已公布") : fixtureStatus(row);
+      card.append(el("span", "match-state", text));
+    }
+    card.addEventListener("click", () => selectMatch(id));
+    return card;
+  }
+
+  function metric(label, value, note, highlight) {
+    const item = el("div", "metric");
+    item.append(el("span", "", label), el("strong", highlight ? "highlight" : "", value), el("small", "", note));
+    return item;
+  }
+
+  function evidence(label, summary, content) {
+    const section = el("details", "evidence");
+    const title = el("summary", "", label);
+    if (summary) title.append(el("span", "", summary));
+    section.append(title, ...content);
+    return section;
+  }
+
+  function notes(items) {
+    return items.filter(Boolean).map(value => el("p", "", value));
+  }
+
+  function list(items, format) {
+    const root = el("ul");
+    for (const item of items) root.append(format(item));
+    return root;
+  }
+
+  const minimumBookmakers = 3;
+  const multipleBooks = market => market?.method === "multi-book" &&
+    (market.winBooks >= minimumBookmakers || market.total?.books >= minimumBookmakers);
+
+  function marketEvidence(row) {
+    const {market, move, estimate} = row;
+    if (!multipleBooks(market)) {
+      const {win, total} = row.coverage ?? {win: 0, total: 0};
+      return evidence("多莊家盤口", "資料不足", notes([
+        `勝負盤 ${win} 家，大小同線最多 ${total} 家。每個市場至少需要 ${minimumBookmakers} 家有效報價。`,
+        "此場顯示統計模型的估計。",
+      ]));
+    }
+    const labels = winLabels(estimate.win.length === 2);
+    const messages = [market.h2h ? `去水後機率：${market.h2h.map((value, i) =>
+      `${labels[i]} ${probability(value)}`).join("、")}。` : "勝負盤未達最低報價家數。"];
+    messages.push(`來源 ${market.source}${market.sourceTime ? `・報價時間 ${shortTime(market.sourceTime)}` : ""}。`);
+    if (market.winBookmakers?.length) messages.push(`勝負盤 ${market.winBooks} 家：${market.winBookmakers.join("、")}。`);
+    if (market.total) messages.push(`大小 ${market.total.line} 共 ${market.total.books} 家，大分去水機率 ${probability(market.total.over)}。`);
+    else messages.push("大小盤未達同一條盤線 3 家的門檻。");
+    if (market.total?.bookmakers?.length) messages.push(`大小盤：${market.total.bookmakers.join("、")}。`);
+    const changes = [];
+    if (move?.h2h) changes.push(...move.h2h.map((value, i) => `${labels[i]} ${signed(value * 100)} 個百分點`));
+    if (move?.line != null) changes.push(`大小盤線 ${signed(move.line)}`);
+    if (move?.totalOver != null) changes.push(`${move.totalOverLine} 大分機率 ${signed(move.totalOver * 100)} 個百分點`);
+    messages.push(changes.length ? `相較 ${shortTime(move.time)} 同一批莊家，${changes.join("、")}。` : "尚無符合家數的較早快照可比較。");
+    return evidence("多莊家盤口", [market.h2h ? `勝負 ${market.winBooks} 家` : "", market.total ?
+      `大小 ${market.total.books} 家` : ""].filter(Boolean).join("・"), notes(messages));
+  }
+
+  function injuryEvidence(row) {
+    const injuries = row.injuries;
+    const content = injuries?.length ? [list(injuries, issue => {
+      const team = issue.teamId === row.home.id ? "主隊" : "客隊";
+      const item = el("li", "", `${issue.player}（${team}，${issue.status}）`);
+      if (issue.reason) item.append(el("div", "plain-muted", issue.reason));
+      return item;
+    })] : notes([injuries ? "來源尚未列出兩隊的傷停。" : "未取得本場的當前傷停資料。"]);
+    return evidence("傷停狀況", injuries == null ? "資料尚缺" : `${injuries.length} 人`, content);
+  }
+
+  function expertEvidence(row) {
+    const tips = row.experts ?? [];
+    const leaders = report.community?.leaders ?? [];
+    const through = report.community?.through;
+    const content = notes([leaders.length ? `本季命中率前三名${through ? `・結算資料截至 ${through}` : ""}` : "本季排名等待結算資料。"]);
+    if (leaders.length) content.push(list([...leaders.entries()], ([index, leader]) => {
+      const item = el("li", "", `第 ${index + 1} 名 `);
+      if (leader.profile) {
+        const link = el("a", "", leader.author);
+        link.href = leader.profile;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        item.append(link);
+      } else item.append(document.createTextNode(leader.author));
+      item.append(document.createTextNode(`・${leader.wins}/${leader.n} 場命中（${probability(leader.wins / leader.n)}）`));
+      return item;
+    }));
+    if (!tips.length) content.push(el("p", "", "本場尚無前三名作者可核對的公開賽前分析。"));
+    if (tips.length) content.push(list(tips, tip => {
+      const selection = `${sideNames[tip.pick]}${tip.market === "total" ? ` ${tip.line}` : ""}`;
+      const status = tip.included ? "已納入綜合預測" : row.estimate ? "盤線不同" : "本場缺少綜合預測";
+      const item = el("li", "", `${tip.author}・${selection}・${status}。 ${tip.analysis} `);
+      try {
+        const url = new URL(tip.url);
+        if (url.protocol === "https:") {
+          const link = el("a", "", "查看來源");
+          link.href = url.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          item.append(link);
+        }
+      } catch { /* A malformed link does not hide the analysis. */ }
+      return item;
+    }));
+    return evidence("大神分析", `本場 ${tips.filter(tip => tip.included).length} 筆採用`, content);
+  }
+
+  function renderVerification(row) {
+    const block = el("div", "verification");
+    const result = row.evaluation;
+    if (!result) {
+      if (row.status === "completed") block.append(el("p", "", "這場沒有已保存的賽前預測。"));
+      return block;
+    }
+    block.append(el("h4", "", "預測結果核對"));
+    if (result.status !== "settled") {
+      const note = result.status === "review" ? "待確認可結算的終場比分。" :
+        result.status === "void" ? "賽事取消，已排除結算。" : "已保存賽前預測，等待賽果。";
+      block.append(el("p", "", note));
+      return block;
+    }
+    block.append(el("p", "", `結算比分 ${result.actual.join("–")}（主－客）・採用 ${shortTime(result.issuedAt)} 的賽前紀錄`));
+    const grades = el("ul", "verification-list");
+    const grade = (text, label, style) => {
+      const item = el("li", "verification-line");
+      item.append(el("span", "", text), el("span", `grade ${style}`, label));
+      grades.append(item);
+    };
+    const outcome = value => value == null ? ["無明確方向", ""] : value === 1 ? ["命中", "hit"] : ["未中", "miss"];
+    grade(`勝負・${sideNames[result.winner] ?? "無選擇"}`, ...outcome(result.winnerGrade));
+    const totalGrades = {"-2": ["未中", "miss"], "-1": ["半失", "half"], 0: ["走盤", ""], 1: ["半中", "half"], 2: ["命中", "hit"]};
+    grade(`大小・${sideNames[result.side] ?? "無選擇"} ${result.line}`,
+      ...(totalGrades[result.totalGrade] ?? ["無明確方向", ""]));
+    grade(`預測比分・${result.scores.map(score => score.join("–")).join("／")}`, ...outcome(result.scoreGrade));
+    block.append(grades);
+    return block;
+  }
+
+  function renderDetail(item) {
+    const panel = $("#detail");
+    panel.replaceChildren();
+    panel.hidden = !item;
+    if (!item) return;
+    panel.tabIndex = -1;
+    const {group, row} = item;
+    const head = el("div", "detail-head");
+    const kicker = el("div", "detail-kicker");
+    kicker.append(el("span", "", "單場分析"), leagueTag(group));
+    const title = el("h3", "", row.home.name);
+    title.append(el("small", "", " 對 "), document.createTextNode(row.away.name));
+    head.append(kicker, title, el("time", "kickoff",
+      row.timeKnown === false ? `${kickoffText(row)} ・ 時間待定` : `${kickoffText(row)} 開賽`));
+    if (row.home.original || row.away.original) {
+      head.append(el("div", "original-teams", `${row.home.original ?? row.home.name} · ${row.away.original ?? row.away.name}`));
+    }
+    const body = el("div", "detail-body");
+    panel.append(head, body);
+    const {estimate} = row;
+    if (!estimate) {
+      body.append(el("p", "fixture-status", fixtureStatus(row)));
+      if (row.observedScore) body.append(el("p", "observed-score", `${row.observedScore.join("–")}（主－客）`));
+      body.append(renderVerification(row));
+      if (row.status === "scheduled" && row.time > Date.now()) {
+        body.append(el("p", "plain-muted", row.time >= (report.forecastThrough ?? report.to) ?
+          "接近開賽時會隨下午 4 點的報告更新。" : "目前缺少足夠的歷史比分或賽前盤口。"));
+      }
+      if (Array.isArray(row.experts)) body.append(injuryEvidence(row));
+      if (row.status === "scheduled" || row.status === "tbd") body.append(expertEvidence(row));
+      return;
+    }
+    if (row.time >= report.to) body.append(el("p", "preview-note", "提前預估・每日 16:00 重新計算"));
+    const metrics = el("div", "metric-pair");
+    const quarter = estimate.line * 2 % 1 !== 0;
+    metrics.append(metric("大小盤線", String(estimate.line),
+      multipleBooks(row.market) && row.market.total ? "多莊家同線盤" : "模型參考線", true),
+      metric("預估總分", estimate.expectedTotal.toFixed(1), group.key === "nba" ? "含延長賽" : "90 分鐘含補時"));
+    const totals = el("div", "totals-row");
+    const words = quarter ? ["全小", "半小", "走盤", "半大", "全大"] : ["小分", "半小", "走盤", "半大", "大分"];
+    estimate.totals.forEach((value, index) => {
+      if (!quarter && value === 0 && index > 0 && index < 4) return;
+      const item = el("span", "", words[index] + " ");
+      item.append(el("strong", "", probability(value)));
+      totals.append(item);
+    });
+    const scores = el("div", "scores");
+    for (const score of estimate.scores) {
+      const card = el("div", "score");
+      card.append(el("strong", "", `${score.i}–${score.j}`), el("span", "", probability(score.p)));
+      scores.append(card);
+    }
+    const latest = estimate.lastPair;
+    const history = notes([`近期比分樣本主隊 ${estimate.samples[0]} 場、客隊 ${estimate.samples[1]} 場。`,
+      latest ? `最近一次交手在 ${dateKey.format(latest.time)}，比分 ${latest.score.f}–${latest.score.a}。` : "",
+      row.historyErrors ? `${row.historyErrors} 次歷史查詢未完成。` : ""]);
+    if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row));
+    body.append(metrics, totals, el("h4", "", "三個預測比分（主－客）"), scores,
+      marketEvidence(row), evidence("近期戰績與交手", `近兩年交手 ${estimate.headToHead} 場`, history),
+      injuryEvidence(row), expertEvidence(row));
+  }
+
+  function groupMatches(group, now) {
+    const forecasts = new Map(group.rows.map(row => [row.id, row]));
+    const fixtures = group.fixtures ?? group.rows;
+    const available = fixtures.filter(row => {
+      if (selectedDate === upcoming) {
+        return row.time > now && (row.status == null || row.status === "scheduled" || row.status === "tbd");
+      }
+      return !selectedDate || dateKey.format(row.time) === selectedDate;
+    });
+    return available.map(fixture => ({
+      group, row: {status: "scheduled", ...fixture, ...forecasts.get(fixture.id)}, id: `${group.key}-${fixture.id}`,
+    }));
+  }
+
+  function visibleMatches(now = Date.now()) {
+    return report.groups.filter(group => filter === "all" || group.key === filter)
+      .flatMap(group => groupMatches(group, now))
+      .sort((a, b) => a.row.time - b.row.time);
+  }
+
+  function renderBoard(now = Date.now()) {
+    const items = visibleMatches(now);
+    if (!items.some(item => item.id === selected)) {
+      selected = items[0]?.id ?? "";
+    }
+    const list = $("#matches");
+    if (items.length) {
+      const nodes = [];
+      let date = "";
+      for (const item of items) {
+        const current = dateKey.format(item.row.time);
+        if (current !== date) {
+          date = current;
+          nodes.push(el("h3", "fixture-day", `${kickoffText({time: item.row.time, timeKnown: false})} ${dayName.format(item.row.time)}`));
+        }
+        nodes.push(matchCard(item));
+      }
+      list.replaceChildren(...nodes);
+    } else {
+      const groups = report.groups.filter(group => filter === "all" || group.key === filter);
+      const hasUnknown = groups.some(group => group.partial || !group.hasSchedule);
+      const empty = el("div", "list-empty");
+      empty.append(el("h3", "", hasUnknown ? "部分賽程尚未確認" : "這個時段沒有比賽"),
+        el("p", "", hasUnknown ? "目前的報告沒有取得完整賽程。" : selectedDate === upcoming ?
+          "可切換比賽日期查看已開賽或已完賽的場次。" : "這一項賽事在目前選定的日期內無正式場次。"));
+      if (filter === "unl" && !hasUnknown) {
+        const link = el("a", "fixture-link", "查看 UEFA 歐國聯官方賽程");
+        link.href = "https://www.uefa.com/uefanationsleague/news/02a2-1fea18abbcbc-456e846509e7-1000--2026-uefa-nations-league-league-phase-fixtures-by-team/";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        empty.append(link);
+      }
+      list.replaceChildren(empty);
+    }
+    const estimates = items.filter(item => item.row.estimate).length;
+    const scope = filter === "all" ? `${report.groups.length} 項賽事` : report.groups.find(group => group.key === filter)?.name;
+    $("#count").textContent = `${scope}・${items.length} 場比賽・${estimates} 場有預測`;
+    renderDetail(items.find(item => item.id === selected));
+    renderPerformance();
+  }
+
+  function renderFilters(now = Date.now()) {
+    const filters = $("#filters");
+    const groups = report.groups.map(group => ({key: group.key, name: group.name, count: groupMatches(group, now).length}));
+    const options = [{key: "all", name: "全部賽事", count: groups.reduce((n, group) => n + group.count, 0)}, ...groups];
+    filters.replaceChildren(...options.map(option => {
+      const button = el("button", "filter", option.name);
+      button.type = "button";
+      button.dataset.key = option.key;
+      button.setAttribute("aria-pressed", String(option.key === filter));
+      button.append(el("span", "filter-count", String(option.count)));
+      button.addEventListener("click", () => {
+        filter = option.key;
+        for (const child of filters.children) child.setAttribute("aria-pressed", String(child === button));
+        renderBoard();
+      });
+      return button;
+    }));
+  }
+
+  function renderScheduleTools() {
+    $("#schedule-tools").hidden = !report.calendarTo;
+    if (!report.calendarTo) return;
+    const dates = $("#fixture-date");
+    const options = [el("option", "", "即將開賽"), el("option", "", "全部日期")];
+    options[0].value = upcoming;
+    options[1].value = "";
+    const today = dateKey.format(Date.now());
+    for (let dayStart = report.calendarFrom; dayStart < report.calendarTo; dayStart += day) {
+      const date = dateKey.format(dayStart);
+      const option = el("option", "", `${date.slice(5).replace("-", "/")} ${dayName.format(dayStart)}${date === today ? "（今天）" : ""}`);
+      option.value = date;
+      options.push(option);
+    }
+    if (!options.some(option => option.value === selectedDate)) selectedDate = upcoming;
+    dates.replaceChildren(...options);
+    dates.value = selectedDate;
+  }
+
+  function renderPerformance() {
+    const data = report.performance;
+    $("#performance").hidden = !data;
+    if (!data) return;
+    const scope = filter === "all" ? "全部賽事" : report.groups.find(group => group.key === filter)?.name;
+    $("#performance-scope").textContent = `自 ${data.since} 起累計・${scope}`;
+    const empty = {hit: 0, total: 0};
+    const tally = filter === "all" ? data.all : data.leagues[filter];
+    const pending = tally?.pending ?? 0;
+    $("#performance-count").textContent = `已結算 ${tally?.settled ?? 0} 場・待結算 ${pending} 場${tally?.void ? `・取消 ${tally.void} 場` : ""}`;
+    const details = (summary, name, note) => metric(name, summary.total ? probability(summary.hit / summary.total) : "—",
+      summary.total ? note ?? `${summary.hit}／${summary.total} 命中` : "累積中", false);
+    const totals = tally?.totals ?? {hit: 0, total: 0, halfHit: 0, halfMiss: 0, push: 0};
+    const weighted = {hit: totals.hit + totals.halfHit / 2, total: totals.total + (totals.halfHit + totals.halfMiss) / 2};
+    $("#performance-metrics").replaceChildren(details(tally?.winner ?? empty, "勝負命中率"),
+      details(weighted, "大小分命中率", `${weighted.hit}／${weighted.total}・走盤 ${totals.push}`),
+      details(tally?.scores ?? empty, "三比分命中率"));
+  }
+
+  function renderSources() {
+    const all = report.groups.flatMap(group => group.rows);
+    const international = all.filter(row => multipleBooks(row.market)).length;
+    const notConnected = report.groups.some(group => group.issues?.some(issue => issue.includes("尚未設定 The Odds API")));
+    $("#odds-status").textContent = international ? `${international} 場有多莊家盤口。${notConnected ? "其他賽事視資料來源及莊家報價而定。" : ""}` :
+      notConnected ? "多莊家資料待連接 The Odds API。" : "目前尚無同市場達 3 家的多莊家盤口。";
+    const coverage = all.filter(row => row.injuries !== null).length;
+    $("#injury-status").textContent = `使用 ESPN 球隊歷史比分。${coverage} 場取得傷停來源，詳情可在單場分析中展開。`;
+  }
+
+  function render() {
+    if (!reportIsValid(report)) {
+      $("#report-date").textContent = "尚無報告";
+      $("#report-window").textContent = "等待資料產出";
+      $("#count").textContent = "目前沒有可讀取的報告";
+      $("#detail").hidden = true;
+      return;
+    }
+    showReportCaption();
+    if (filter !== "all" && !report.groups.some(group => group.key === filter)) filter = "all";
+    const now = Date.now();
+    renderScheduleTools();
+    renderFilters(now);
+    renderBoard(now);
+    renderSources();
+  }
+
+  async function refresh(explicit) {
+    if (!hosted) {
+      if (explicit) location.reload();
+      return;
+    }
+    const button = $("#refresh");
+    button.disabled = true;
+    try {
+      const response = await fetch("/api/report", {cache: "no-store", signal: AbortSignal.timeout(8000)});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const fresh = await response.json();
+      if (!reportIsValid(fresh)) throw new Error("Invalid report");
+      if (!reportIsValid(report) || fresh.updated >= report.updated) report = fresh;
+      render();
+    } catch {
+      if (explicit || !reportIsValid(report)) showNotice(reportIsValid(report) ?
+        "目前無法重新讀取。畫面保留最近取得的報告。" : "目前無法讀取報告，請稍後再試。");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  $("#refresh").addEventListener("click", () => refresh(true));
+  $("#fixture-date").addEventListener("change", event => {
+    selectedDate = event.target.value;
+    selected = "";
+    const now = Date.now();
+    renderFilters(now);
+    renderBoard(now);
+  });
+  render();
+  refresh(false);
+})();

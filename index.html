@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>089.bi｜賽前雷達</title>
+  <meta name="description" content="NBA、英超、歐國聯、歐冠、西甲、挪超的賽前勝率、大小分與預測比分。">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./report-data.js" defer></script>
+  <script src="./dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#schedule">跳到賽事列表</a>
+  <header class="topbar">
+    <div class="wrap top-inner">
+      <a class="brand" href="./index.html"><i class="brand-mark" aria-hidden="true"></i>089.bi</a>
+      <nav aria-label="網站導覽">
+        <a class="top-link current" href="#schedule">賽事總覽</a>
+        <a class="top-link" href="#sources">資料說明</a>
+      </nav>
+      <span class="zone"><i class="clock" aria-hidden="true"></i> 台灣時間 UTC+8</span>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-art" aria-hidden="true"></div>
+      <div class="hero-body">
+        <div class="report-date"><i class="calendar" aria-hidden="true"></i><span id="report-date">讀取報告日期</span></div>
+        <h1 id="hero-title">每日賽事預測<span>.</span></h1>
+        <p>勝率、大小分與可能比分，一次查看。</p>
+        <div class="hero-meta"><span id="report-window">讀取報告期間</span><span class="meta-divider"></span><span>每日 16:00 更新</span></div>
+      </div>
+    </section>
+    <section id="schedule" class="schedule" aria-labelledby="schedule-title">
+      <div class="section-head">
+        <div><h2 id="schedule-title">賽事總覽</h2><p id="count" class="board-caption" aria-live="polite">正在讀取賽事</p></div>
+        <button class="outline-button" type="button" id="refresh"><i class="refresh-icon" aria-hidden="true">↻</i> 重新讀取</button>
+      </div>
+      <div id="stale" class="status-notice" hidden role="status"></div>
+      <section id="performance" class="performance" aria-labelledby="performance-title" hidden>
+        <div class="performance-head">
+          <div><h3 id="performance-title">預測命中統計</h3><p id="performance-scope"></p></div>
+          <p id="performance-count"></p>
+        </div>
+        <div id="performance-metrics" class="performance-metrics"></div>
+        <p class="performance-note">以開賽前最後一份紀錄結算。大小分半中、半失各以半場計，走盤不計入命中率。</p>
+      </section>
+      <div id="schedule-tools" class="schedule-tools" hidden>
+        <span class="calendar-range">前 7 天・今天・後 7 天</span>
+        <label class="date-picker" for="fixture-date"><span>比賽日期</span><select id="fixture-date"></select></label>
+      </div>
+      <div id="filters" class="filters" role="group" aria-label="依賽事篩選"></div>
+      <div class="board">
+        <div id="matches" class="match-list" aria-label="比賽場次"></div>
+        <aside id="detail" class="detail" aria-label="單場分析"></aside>
+      </div>
+    </section>
+    <section id="sources" class="sources" aria-labelledby="sources-title">
+      <h2 id="sources-title">資料說明</h2>
+      <div class="source-grid">
+        <div><h3>賽程與盤口</h3><p id="odds-status">讀取資料來源</p><p class="name-source">名稱優先採用<a href="https://article.sportslottery.com.tw/zh-tw/news/live-schedule" target="_blank" rel="noopener noreferrer">台灣運彩用語</a>，其餘採台灣常用譯名。賽程依開賽資訊顯示。</p></div>
+        <div><h3>傷停與歷史</h3><p id="injury-status">讀取資料來源</p></div>
+      </div>
+      <p class="model-note">足球按 90 分鐘與補時結算，NBA 含延長賽。勝率和比分機率由模型估計。</p>
+    </section>
+  </main>
+  <footer class="wrap footer"><span>089.bi</span><span id="updated">資料整理時間</span></footer>
+</body>
+</html>
