@@ -256,14 +256,48 @@
 
   function injuryEvidence(row) {
     const injuries = row.injuries;
-    const content = injuries?.length ? [list(injuries, issue => {
-      const team = issue.teamId === row.home.id ? "主隊" : "客隊";
-      const item = el("li", "", `${issue.player}（${team}，${issue.status}）`);
+    const labels = {out: "缺陣", injury: "受傷", doubtful: "出賽存疑", questionable: "出賽存疑",
+      probable: "可能出賽", "day-to-day": "逐日觀察", "missing fixture": "未能出賽", suspension: "停賽"};
+    const player = (issue, team = "") => {
+      const status = labels[issue.status.toLowerCase()] ?? issue.status;
+      const item = el("li", "", `${issue.player}（${team}${status}）`);
       if (issue.leaderLabels?.length) item.append(el("div", "", `核心球員・${issue.leaderLabels.join("、")}${issue.starBoost ? "・確定缺陣，傷停扣分加倍" : ""}`));
-      if (issue.reason) item.append(el("div", "plain-muted", issue.reason));
+      if (issue.reason && issue.reason !== status) item.append(el("div", "plain-muted", issue.reason));
       return item;
-    })] : notes([injuries ? "來源尚未列出兩隊的傷停。" : "未取得本場的當前傷停資料。"]);
+    };
     const stars = injuries?.filter(issue => issue.starBoost).length ?? 0;
+    if (Array.isArray(row.injurySources)) {
+      const sources = row.injurySources;
+      const teams = [row.home, row.away];
+      const missing = teams.filter(team => !sources.some(source => source.teamId === team.id)).length;
+      const content = teams.flatMap(team => {
+        const heading = el("p");
+        heading.append(el("strong", "", team.name));
+        const issues = (injuries ?? []).filter(issue => issue.teamId === team.id);
+        if (issues.length) return [heading, list(issues, issue => player(issue))];
+        const checked = sources.some(source => source.teamId === team.id);
+        return [heading, ...notes([checked ? "公開名單目前未列出傷停。" : "尚未取得這隊的公開傷停名單。"])];
+      });
+      const uniqueSources = [...new Map(sources.map(source => [source.source, source])).values()];
+      for (const source of uniqueSources) {
+        const stamp = Number.isFinite(source.checkedAt) ? `・${shortTime(source.checkedAt)} 查閱` : "";
+        const note = el("p", "", "來源 ");
+        const url = typeof source.url === "string" && /^https:\/\/www\.fotmob\.com\/matches\/[a-z0-9-]+\/[a-z0-9]+$/i.test(source.url);
+        if (url) {
+          const link = el("a", "", source.source);
+          link.href = source.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          note.append(link, stamp);
+        } else note.append(source.source + stamp);
+        content.push(note);
+      }
+      const summary = missing === 2 ? "資料尚缺" :
+        `${injuries?.length ?? 0} 人${stars ? `・${stars} 位核心缺陣` : ""}${missing ? "・一隊待確認" : ""}`;
+      return evidence("傷停狀況", summary, content);
+    }
+    const content = injuries?.length ? [list(injuries, issue => player(issue, issue.teamId === row.home.id ? "主隊，" : "客隊，"))] :
+      notes([injuries ? "來源尚未列出兩隊的傷停。" : "未取得本場的當前傷停資料。"]);
     return evidence("傷停狀況", injuries == null ? "資料尚缺" : `${injuries.length} 人${stars ? `・${stars} 位核心缺陣` : ""}`, content);
   }
 
