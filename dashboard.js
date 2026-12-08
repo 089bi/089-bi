@@ -200,6 +200,36 @@
     return evidence("傷停狀況", injuries == null ? "資料尚缺" : `${injuries.length} 人${stars ? `・${stars} 位核心缺陣` : ""}`, content);
   }
 
+  function formEvidence(row) {
+    const form = row.estimate.recentForm;
+    if (!form) return null;
+    const nba = row.estimate.win.length === 2;
+    const scoring = nba ? ["得分", "失分"] : ["進球", "失球"];
+    const outcome = value => value > 0 ? "勝" : value < 0 ? "敗" : "和";
+    const averages = ({forAvg, againstAvg}) =>
+      `場均${scoring[0]} ${forAvg.toFixed(1)}、${scoring[1]} ${againstAvg.toFixed(1)}`;
+    const content = form.flatMap((team, index) => {
+      const heading = el("p");
+      heading.append(el("strong", "", index === 0 ? row.home.name : row.away.name));
+      if (!team.games.length) return [heading, ...notes(["目前查無可核對的完賽比分。"])];
+      const record = `${team.wins} 勝 ${nba ? "" : `${team.draws} 和 `}${team.losses} 敗`;
+      const streak = team.streak?.games >= 2 ? `，近 ${team.streak.games} 場連${outcome(team.streak.result)}` : "";
+      const previous = team.previous ? `較早 ${team.previous.games} 場${averages(team.previous)}。` : "";
+      return [
+        heading,
+        ...notes([
+          `近 ${team.games.length} 場 ${record}${streak}，${averages(team)}。`,
+          previous,
+          `近況佔這隊統計模型得失分基準的 ${probability(team.weight)}。`,
+        ]),
+        list(team.games, game => el("li", "", `${dateKey.format(game.time)} 對 ${game.opponent}・${outcome(game.f - game.a)} ${game.f}–${game.a}`)),
+      ];
+    });
+    const counts = form.map(team => team.games.length);
+    const summary = counts.every(count => count > 0) ? `主 ${form[0].wins} 勝・客 ${form[1].wins} 勝` : "部分資料尚缺";
+    return evidence("近五場狀態", summary, content);
+  }
+
   function historyEvidence(row) {
     const {estimate, home, away} = row;
     const {matchup, lastPair} = estimate;
@@ -350,9 +380,10 @@
       scores.append(card);
     }
     if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row));
-    body.append(metrics, totals, el("h4", "", "三個預測比分（主－客）"), scores,
-      marketEvidence(row), historyEvidence(row),
-      injuryEvidence(row), expertEvidence(row));
+    body.append(metrics, totals, el("h4", "", "三個預測比分（主－客）"), scores);
+    const recentForm = formEvidence(row);
+    if (recentForm) body.append(recentForm);
+    body.append(marketEvidence(row), historyEvidence(row), injuryEvidence(row), expertEvidence(row));
   }
 
   function groupMatches(group, now) {
