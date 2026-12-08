@@ -13,7 +13,10 @@
   const sideNames = {home: "主勝", away: "客勝", draw: "和局", over: "大分", under: "小分"};
   const day = 86_400_000;
   const upcoming = "upcoming";
-  const hosted = location.protocol !== "file:" && location.pathname.startsWith("/dashboard/");
+  const online = location.protocol === "https:" || location.protocol === "http:";
+  const hosted = online && location.pathname.startsWith("/dashboard/");
+  const refreshInterval = 120_000;
+  let lastRefresh = 0;
   let report = window.PREGAME_REPORT;
   let filter = "all";
   let selected = "";
@@ -490,7 +493,7 @@
     $("#performance").hidden = !data;
     if (!data) return;
     const scope = filter === "all" ? "全部賽事" : report.groups.find(group => group.key === filter)?.name;
-    $("#performance-scope").textContent = `自 ${data.since} 起累計・${scope}`;
+    $("#performance-scope").textContent = `自 ${data.since} 起累計・${scope}・統計更新 ${shortTime(report.updated)}`;
     const empty = {hit: 0, total: 0};
     const tally = filter === "all" ? data.all : data.leagues[filter];
     const pending = tally?.pending ?? 0;
@@ -541,20 +544,35 @@
     renderSources();
   }
 
+  async function readPublishedReport(now, explicit) {
+    const url = new URL(hosted ? "/api/report" : "./report-data.js", location.href);
+    if (!hosted) url.searchParams.set("v", String(explicit ? now : Math.floor(now / refreshInterval) * refreshInterval));
+    const response = await fetch(url, {cache: "no-store", signal: window.AbortSignal?.timeout?.(8000)});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (hosted) return response.json();
+    const prefix = "window.PREGAME_REPORT = ";
+    const snapshot = (await response.text()).trim();
+    if (!snapshot.startsWith(prefix) || !snapshot.endsWith(";")) throw new Error("Invalid snapshot");
+    return JSON.parse(snapshot.slice(prefix.length, -1));
+  }
+
   async function refresh(explicit) {
-    if (!hosted) {
+    if (!online) {
       if (explicit) location.reload();
       return;
     }
     const button = $("#refresh");
+    const now = Date.now();
+    if (button.disabled || (!explicit && now - lastRefresh < 5000)) return;
+    lastRefresh = now;
     button.disabled = true;
     try {
-      const response = await fetch("/api/report", {cache: "no-store", signal: AbortSignal.timeout(8000)});
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const fresh = await response.json();
+      const fresh = await readPublishedReport(now, explicit);
       if (!reportIsValid(fresh)) throw new Error("Invalid report");
-      if (!reportIsValid(report) || fresh.updated >= report.updated) report = fresh;
-      render();
+      if (!reportIsValid(report) || fresh.updated > report.updated) {
+        report = fresh;
+        render();
+      } else if (explicit) showReportCaption();
     } catch {
       if (explicit || !reportIsValid(report)) showNotice(reportIsValid(report) ?
         "目前無法重新讀取。畫面保留最近取得的報告。" : "目前無法讀取報告，請稍後再試。");
@@ -572,5 +590,10 @@
     renderBoard(now);
   });
   render();
-  refresh(false);
+  if (online) {
+    const refreshVisible = () => { if (!document.hidden) refresh(false); };
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.setInterval(refreshVisible, refreshInterval);
+    refreshVisible();
+  }
 })();
