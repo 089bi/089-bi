@@ -203,6 +203,12 @@
     return evidence("傷停狀況", injuries == null ? "資料尚缺" : `${injuries.length} 人${stars ? `・${stars} 位核心缺陣` : ""}`, content);
   }
 
+  function previewEvidence(story) {
+    const paragraphs = notes(story.paragraphs);
+    const conclusions = list(story.conclusion, text => el("li", "", text));
+    return evidence("賽前文案", shortTime(story.at), [...paragraphs, conclusions]);
+  }
+
   function formEvidence(row) {
     const form = row.estimate.recentForm;
     if (!form) return null;
@@ -368,10 +374,12 @@
     const body = el("div", "detail-body");
     panel.append(head, body);
     const {estimate} = row;
+    const story = row.story ?? row.evaluation?.story;
     if (!estimate) {
       body.append(el("p", "fixture-status", fixtureStatus(row)));
       if (row.observedScore) body.append(el("p", "observed-score", `${row.observedScore.join("–")}（主－客）`));
       body.append(renderVerification(row));
+      if (story) body.append(previewEvidence(story));
       if (row.status === "scheduled" && row.time > Date.now()) {
         body.append(el("p", "plain-muted", row.time >= (report.forecastThrough ?? report.to) ?
           "接近開賽時會隨下午 4 點的報告更新。" : "目前缺少足夠的歷史比分或賽前盤口。"));
@@ -402,6 +410,7 @@
     }
     if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row));
     body.append(metrics, totals, el("h4", "", "三個預測比分（主－客）"), scores);
+    if (story) body.append(previewEvidence(story));
     const recentForm = formEvidence(row);
     if (recentForm) body.append(recentForm);
     body.append(marketEvidence(row), historyEvidence(row), injuryEvidence(row), expertEvidence(row, group.key));
