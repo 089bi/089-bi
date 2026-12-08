@@ -100,6 +100,7 @@ h2, h3, p { margin-top: 0; }
 .filter[aria-pressed="true"] .filter-count { color: #40582a; }
 .board { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .9fr); gap: 19px; align-items: start; }
 .match-list { display: grid; gap: 20px; }
+.match-list[hidden] { display: none; }
 .fixture-group { display: grid; gap: 10px; }
 .fixture-group + .fixture-group { border-top: 1px solid #465c44; padding-top: 17px; }
 .fixture-day { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0;
@@ -145,6 +146,19 @@ h2, h3, p { margin-top: 0; }
 .detail h3 small { color: var(--quiet); font-size: .75rem; margin: 0 4px; }
 .original-teams { margin-top: 4px; color: var(--quiet); font-size: .78rem; overflow-wrap: anywhere; }
 .detail-body { padding: 16px 20px; }
+.detail-win { margin-bottom: 15px; padding: 11px; border: 1px solid #405b41; border-radius: 10px; background: #141f16; }
+.detail-win-outcomes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.detail-win-outcomes.with-draw { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); }
+.detail-win-outcome { display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  gap: 3px; min-width: 0; padding: 8px 5px; border-radius: 7px; text-align: center; background: #222d25; }
+.detail-win-outcome.home { background: #253524; }
+.detail-win-outcome.away { background: #1e2c3a; }
+.detail-win-label { color: #c0cdc0; font-size: .78rem; }
+.detail-win-team { color: var(--text); font-size: .86rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.detail-win-outcome strong { font-size: clamp(1.05rem,4vw,1.42rem); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.detail-win-outcome.home strong { color: var(--lime); }
+.detail-win-outcome.away strong { color: #bdd6f7; }
+.detail-win-empty { color: var(--muted); font-size: .86rem; margin: 0; }
 .preview-note { margin-bottom: 8px; color: #b4c8af; font-size: .82rem; }
 .fixture-status { color: #cce3c9; font-size: .91rem; margin-bottom: 3px; }
 .observed-score { font-weight: 740; font-size: 1.2rem; margin: 2px 0; }

@@ -101,6 +101,37 @@
     return root;
   }
 
+  function detailWin(row, group) {
+    const section = el("section", "detail-win");
+    const title = el("h4", "", "本場預測勝率");
+    title.id = "detail-win-title";
+    section.setAttribute("aria-labelledby", title.id);
+    section.append(title);
+
+    const nba = group.key === "nba";
+    const labels = winLabels(nba);
+    const values = row.estimate?.win ?? row.evaluation?.win;
+    if (!Array.isArray(values) || values.length !== labels.length || !values.every(Number.isFinite)) {
+      const message = row.status === "completed" || row.status === "live" || row.time <= Date.now() ?
+        "本場沒有留存賽前勝率。" : "本場尚未有預測勝率。";
+      section.append(el("p", "detail-win-empty", message));
+      return section;
+    }
+
+    const outcomes = el("div", `detail-win-outcomes${nba ? "" : " with-draw"}`);
+    const names = nba ? [row.home.name, row.away.name] : [row.home.name, null, row.away.name];
+    const sides = nba ? ["home", "away"] : ["home", "draw", "away"];
+    labels.forEach((label, index) => {
+      const outcome = el("div", `detail-win-outcome ${sides[index]}`);
+      outcome.append(el("span", "detail-win-label", label));
+      if (names[index]) outcome.append(el("span", "detail-win-team", names[index]));
+      outcome.append(el("strong", "", probability(values[index])));
+      outcomes.append(outcome);
+    });
+    section.append(outcomes);
+    return section;
+  }
+
   function isActiveMatch(id) {
     return id === selected && (!mobileLayout.matches || detailOrigin !== null);
   }
@@ -389,6 +420,7 @@
 
   function renderDetail(item) {
     const panel = $("#detail");
+    $("#matches").hidden = Boolean(item && mobileLayout.matches && detailOrigin);
     panel.replaceChildren();
     panel.hidden = !item;
     if (!item) return;
@@ -411,6 +443,7 @@
       head.append(back);
     }
     const body = el("div", "detail-body");
+    body.append(detailWin(row, group));
     panel.append(head, body);
     const {estimate} = row;
     const story = row.story ?? row.evaluation?.story;
