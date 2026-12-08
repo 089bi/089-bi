@@ -15,12 +15,14 @@
   const upcoming = "upcoming";
   const online = location.protocol === "https:" || location.protocol === "http:";
   const hosted = online && location.pathname.startsWith("/dashboard/");
+  const mobileLayout = window.matchMedia("(max-width: 760px)");
   const refreshInterval = 120_000;
   let lastRefresh = 0;
   let report = window.PREGAME_REPORT;
   let filter = "all";
   let selected = "";
   let selectedDate = upcoming;
+  let detailOrigin = null;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -99,26 +101,57 @@
     return root;
   }
 
-  function selectMatch(id) {
-    selected = id;
+  function isActiveMatch(id) {
+    return id === selected && (!mobileLayout.matches || detailOrigin !== null);
+  }
+
+  function markActiveMatch() {
     for (const button of $("#matches").querySelectorAll(".match")) {
-      const active = button.dataset.id === selected;
+      const active = isActiveMatch(button.dataset.id);
       button.classList.toggle("selected", active);
       button.setAttribute("aria-pressed", String(active));
     }
-    renderDetail(visibleMatches().find(item => item.id === id));
-    if (matchMedia("(max-width: 760px)").matches) {
+  }
+
+  function returnToMatches() {
+    if (!detailOrigin) return;
+    const {id, top, scrollY} = detailOrigin;
+    detailOrigin = null;
+    renderDetail();
+    markActiveMatch();
+    const trigger = [...$("#matches").querySelectorAll(".match")].find(card => card.dataset.id === id);
+    if (trigger) trigger.focus({preventScroll: true});
+    else $("#fixture-date").focus({preventScroll: true});
+    window.scrollTo({top: trigger ? window.scrollY + trigger.getBoundingClientRect().top - top : scrollY,
+      behavior: "instant"});
+  }
+
+  function selectMatch(id, card) {
+    if (mobileLayout.matches && detailOrigin?.id === id) {
+      returnToMatches();
+      return;
+    }
+    const item = visibleMatches().find(match => match.id === id);
+    if (!item) return;
+    selected = id;
+    if (mobileLayout.matches) {
+      detailOrigin = {id, top: card.getBoundingClientRect().top, scrollY: window.scrollY};
+    }
+    markActiveMatch();
+    renderDetail(item);
+    if (mobileLayout.matches) {
       const detail = $("#detail");
-      detail.focus({preventScroll: true});
+      detail.querySelector(".detail-return").focus({preventScroll: true});
       detail.scrollIntoView({block: "start", behavior: "instant"});
     }
   }
 
   function matchCard({row, group, id}) {
-    const card = el("button", `match${id === selected ? " selected" : ""}`);
+    const active = isActiveMatch(id);
+    const card = el("button", `match${active ? " selected" : ""}`);
     card.type = "button";
     card.dataset.id = id;
-    card.setAttribute("aria-pressed", String(id === selected));
+    card.setAttribute("aria-pressed", String(active));
     card.setAttribute("aria-controls", "detail");
     const header = el("div", "match-header");
     header.append(leagueTag(group), el("time", "kickoff", kickoffText(row)));
@@ -132,7 +165,7 @@
         (row.time < (report.forecastThrough ?? report.to) ? "預測資料不足" : "賽程已公布") : fixtureStatus(row);
       card.append(el("span", "match-state", text));
     }
-    card.addEventListener("click", () => selectMatch(id));
+    card.addEventListener("click", () => selectMatch(id, card));
     return card;
   }
 
@@ -371,6 +404,12 @@
     if (row.home.original || row.away.original) {
       head.append(el("div", "original-teams", `${row.home.original ?? row.home.name} · ${row.away.original ?? row.away.name}`));
     }
+    if (mobileLayout.matches) {
+      const back = el("button", "detail-return", "返回賽事列表");
+      back.type = "button";
+      back.addEventListener("click", returnToMatches);
+      head.append(back);
+    }
     const body = el("div", "detail-body");
     panel.append(head, body);
     const {estimate} = row;
@@ -436,24 +475,36 @@
       .sort((a, b) => a.row.time - b.row.time);
   }
 
+  function matchesByDate(items, now) {
+    const days = new Map();
+    for (const item of items) {
+      const date = dateKey.format(item.row.time);
+      if (!days.has(date)) days.set(date, []);
+      days.get(date).push(item);
+    }
+    const today = dateKey.format(now);
+    return [...days].map(([date, matches]) => {
+      const heading = el("h3", "fixture-day");
+      heading.id = `matches-on-${date}`;
+      const stamp = el("time", "", `${date.slice(5).replace("-", "/")} ${dayName.format(matches[0].row.time)}${date === today ? "（今天）" : ""}`);
+      stamp.dateTime = date;
+      heading.append(stamp, el("span", "fixture-day-count", `${matches.length} 場`));
+      const group = el("section", "fixture-group");
+      group.setAttribute("aria-labelledby", heading.id);
+      group.append(heading, ...matches.map(matchCard));
+      return group;
+    });
+  }
+
   function renderBoard(now = Date.now()) {
     const items = visibleMatches(now);
     if (!items.some(item => item.id === selected)) {
       selected = items[0]?.id ?? "";
+      detailOrigin = null;
     }
     const list = $("#matches");
     if (items.length) {
-      const nodes = [];
-      let date = "";
-      for (const item of items) {
-        const current = dateKey.format(item.row.time);
-        if (current !== date) {
-          date = current;
-          nodes.push(el("h3", "fixture-day", `${kickoffText({time: item.row.time, timeKnown: false})} ${dayName.format(item.row.time)}`));
-        }
-        nodes.push(matchCard(item));
-      }
-      list.replaceChildren(...nodes);
+      list.replaceChildren(...matchesByDate(items, now));
     } else {
       const groups = report.groups.filter(group => filter === "all" || group.key === filter);
       const hasUnknown = groups.some(group => group.partial || !group.hasSchedule);
@@ -473,7 +524,7 @@
     const estimates = items.filter(item => item.row.estimate).length;
     const scope = filter === "all" ? `${report.groups.length} 項賽事` : report.groups.find(group => group.key === filter)?.name;
     $("#count").textContent = `${scope}・${items.length} 場比賽・${estimates} 場有預測`;
-    renderDetail(items.find(item => item.id === selected));
+    renderDetail(items.find(item => isActiveMatch(item.id)));
     renderPerformance();
   }
 
@@ -489,6 +540,7 @@
       button.append(el("span", "filter-count", String(option.count)));
       button.addEventListener("click", () => {
         filter = option.key;
+        detailOrigin = null;
         for (const child of filters.children) child.setAttribute("aria-pressed", String(child === button));
         renderBoard();
       });
@@ -612,9 +664,14 @@
   $("#fixture-date").addEventListener("change", event => {
     selectedDate = event.target.value;
     selected = "";
+    detailOrigin = null;
     const now = Date.now();
     renderFilters(now);
     renderBoard(now);
+  });
+  mobileLayout.addEventListener("change", () => {
+    detailOrigin = null;
+    if (reportIsValid(report)) renderBoard();
   });
   render();
   if (online) {
