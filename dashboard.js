@@ -262,13 +262,13 @@
     return evidence("交手與球場紀錄", `${matchup ? "近五年" : "近兩年"}交手 ${count} 場`, notes(lines));
   }
 
-  function expertEvidence(row) {
+  function expertEvidence(row, league) {
     const tips = row.experts ?? [];
     const leaders = report.community?.leaders ?? [];
     const through = report.community?.through;
     const content = notes([leaders.length ? `本季命中率前三名${through ? `・結算資料截至 ${through}` : ""}` : "本季排名等待結算資料。"]);
-    if (leaders.length) content.push(list([...leaders.entries()], ([index, leader]) => {
-      const item = el("li", "", `第 ${index + 1} 名 `);
+    const ranks = entries => list([...entries.entries()], ([index, leader]) => {
+      const item = el("li", "", `第 ${leader.rank ?? index + 1} 名 `);
       if (leader.profile) {
         const link = el("a", "", leader.author);
         link.href = leader.profile;
@@ -276,14 +276,32 @@
         link.rel = "noopener noreferrer";
         item.append(link);
       } else item.append(document.createTextNode(leader.author));
-      item.append(document.createTextNode(`・${leader.wins}/${leader.n} 場命中（${probability(leader.wins / leader.n)}）`));
+      item.append(document.createTextNode(`・${leader.wins}/${leader.n} ${leader.source === "playsport" ? "注" : "場"}命中（${probability(leader.wins / leader.n)}）`));
       return item;
-    }));
-    if (!tips.length) content.push(el("p", "", "本場尚無前三名作者可核對的公開賽前分析。"));
+    });
+    if (leaders.length) content.push(ranks(leaders));
+    const playsport = report.community?.playsport;
+    const board = playsport?.boards.find(({alliance}) => alliance === (league === "nba" ? 3 : 4));
+    if (board) {
+      const summary = el("p");
+      const link = el("a", "", `玩運彩 ${league === "nba" ? "NBA" : "足球"}本季勝率榜`);
+      link.href = board.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      summary.append(link);
+      if (board.through) summary.append(document.createTextNode(`・排行截至 ${board.through}`));
+      content.push(summary);
+      if (board.leaders.length) content.push(ranks(board.leaders));
+      else content.push(el("p", "", "目前尚無可核對的玩運彩排名。"));
+      if (playsport.checkedAt && !tips.some(tip => tip.source === "playsport")) {
+        content.push(el("p", "", `最近查閱 ${shortTime(playsport.checkedAt)}，本場未取得可採用的玩運彩公開選擇。`));
+      }
+    }
+    if (!tips.length && !playsport?.checkedAt) content.push(el("p", "", "本場尚無可核對的公開賽前分析。"));
     if (tips.length) content.push(list(tips, tip => {
       const selection = `${sideNames[tip.pick]}${tip.market === "total" ? ` ${tip.line}` : ""}`;
       const status = tip.included ? "已納入綜合預測" : row.estimate ? "盤線不同" : "本場缺少綜合預測";
-      const item = el("li", "", `${tip.author}・${selection}・${status}。 ${tip.analysis} `);
+      const item = el("li", "", `${tip.source === "playsport" ? "玩運彩 " : ""}${tip.author}・${selection}・${status}。 ${tip.analysis} `);
       try {
         const url = new URL(tip.url);
         if (url.protocol === "https:") {
@@ -359,7 +377,7 @@
           "接近開賽時會隨下午 4 點的報告更新。" : "目前缺少足夠的歷史比分或賽前盤口。"));
       }
       if (Array.isArray(row.experts)) body.append(injuryEvidence(row));
-      if (row.status === "scheduled" || row.status === "tbd") body.append(expertEvidence(row));
+      if (row.status === "scheduled" || row.status === "tbd") body.append(expertEvidence(row, group.key));
       return;
     }
     if (row.time >= report.to) body.append(el("p", "preview-note", "提前預估・每日 16:00 重新計算"));
@@ -386,7 +404,7 @@
     body.append(metrics, totals, el("h4", "", "三個預測比分（主－客）"), scores);
     const recentForm = formEvidence(row);
     if (recentForm) body.append(recentForm);
-    body.append(marketEvidence(row), historyEvidence(row), injuryEvidence(row), expertEvidence(row));
+    body.append(marketEvidence(row), historyEvidence(row), injuryEvidence(row), expertEvidence(row, group.key));
   }
 
   function groupMatches(group, now) {
