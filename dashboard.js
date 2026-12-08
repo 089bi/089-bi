@@ -192,10 +192,41 @@
     const content = injuries?.length ? [list(injuries, issue => {
       const team = issue.teamId === row.home.id ? "主隊" : "客隊";
       const item = el("li", "", `${issue.player}（${team}，${issue.status}）`);
+      if (issue.leaderLabels?.length) item.append(el("div", "", `核心球員・${issue.leaderLabels.join("、")}${issue.starBoost ? "・確定缺陣，傷停扣分加倍" : ""}`));
       if (issue.reason) item.append(el("div", "plain-muted", issue.reason));
       return item;
     })] : notes([injuries ? "來源尚未列出兩隊的傷停。" : "未取得本場的當前傷停資料。"]);
-    return evidence("傷停狀況", injuries == null ? "資料尚缺" : `${injuries.length} 人`, content);
+    const stars = injuries?.filter(issue => issue.starBoost).length ?? 0;
+    return evidence("傷停狀況", injuries == null ? "資料尚缺" : `${injuries.length} 人${stars ? `・${stars} 位核心缺陣` : ""}`, content);
+  }
+
+  function historyEvidence(row) {
+    const {estimate, home, away} = row;
+    const {matchup, lastPair} = estimate;
+    const lines = [`近期比分樣本主隊 ${estimate.samples[0]} 場、客隊 ${estimate.samples[1]} 場。`];
+    const noWins = (record, name) => record.games && record.wins === 0 ? `${name}在這 ${record.games} 場未贏過。` : "";
+    const meetings = (label, record) => {
+      if (!record.games) return `${label}目前查無可核對場次。`;
+      const awayRecord = {...record, wins: record.losses};
+      return `${label}${record.games} 場，${home.name} ${record.wins} 勝、和局 ${record.draws}、${away.name} ${record.losses} 勝。${noWins(record, home.name)}${noWins(awayRecord, away.name)}`;
+    };
+    const atVenue = (label, record, team) => record.games ?
+      `${label}${record.games} 場，${record.wins} 勝 ${record.draws} 和 ${record.losses} 敗。${noWins(record, team)}` :
+      `${label}目前查無可核對場次。`;
+    if (matchup) {
+      lines.push(meetings("近五年交手 ", matchup.meetings));
+      lines.push(matchup.venue ? `本場球場為 ${matchup.venue}${matchup.neutral ? "（中立場）" : ""}。` : "本場球場資料尚缺。");
+      if (matchup.sameGround) lines.push(meetings(matchup.neutral ? "同球場中立場交手 " : "同球場且主客順序相同的交手 ", matchup.sameGround));
+      if (matchup.homeAtVenue) lines.push(atVenue(`近兩年 ${home.name} 在此當主隊 `, matchup.homeAtVenue, home.name));
+      if (matchup.awayAtVenue) lines.push(atVenue(`近兩年 ${away.name} 在此作客 `, matchup.awayAtVenue, away.name));
+      if (matchup.matchupWeight || matchup.venueWeight) {
+        lines.push(`統計模型中的勝負調整比重為交手 ${probability(matchup.matchupWeight)}、球場主客紀錄 ${probability(matchup.venueWeight)}。`);
+      }
+    }
+    if (lastPair) lines.push(`最近一次交手在 ${dateKey.format(lastPair.time)}，依本場主客順序為 ${lastPair.score.f}–${lastPair.score.a}。`);
+    if (row.historyErrors) lines.push(`${row.historyErrors} 次歷史查詢未完成。`);
+    const count = matchup?.meetings?.games ?? estimate.headToHead;
+    return evidence("交手與球場紀錄", `${matchup ? "近五年" : "近兩年"}交手 ${count} 場`, notes(lines));
   }
 
   function expertEvidence(row) {
@@ -318,13 +349,9 @@
       card.append(el("strong", "", `${score.i}–${score.j}`), el("span", "", probability(score.p)));
       scores.append(card);
     }
-    const latest = estimate.lastPair;
-    const history = notes([`近期比分樣本主隊 ${estimate.samples[0]} 場、客隊 ${estimate.samples[1]} 場。`,
-      latest ? `最近一次交手在 ${dateKey.format(latest.time)}，比分 ${latest.score.f}–${latest.score.a}。` : "",
-      row.historyErrors ? `${row.historyErrors} 次歷史查詢未完成。` : ""]);
     if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row));
     body.append(metrics, totals, el("h4", "", "三個預測比分（主－客）"), scores,
-      marketEvidence(row), evidence("近期戰績與交手", `近兩年交手 ${estimate.headToHead} 場`, history),
+      marketEvidence(row), historyEvidence(row),
       injuryEvidence(row), expertEvidence(row));
   }
 
