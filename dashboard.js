@@ -441,9 +441,19 @@
       summary.total ? note ?? `${summary.hit}／${summary.total} 命中` : "累積中", false);
     const totals = tally?.totals ?? {hit: 0, total: 0, halfHit: 0, halfMiss: 0, push: 0};
     const weighted = {hit: totals.hit + totals.halfHit / 2, total: totals.total + (totals.halfHit + totals.halfMiss) / 2};
+    const scoreLabel = "波膽命中率（足球賽事）";
+    const footballScores = Object.entries(data.leagues).reduce((sum, [league, entry]) => {
+      if (league !== "nba" && (filter === "all" || league === filter) && entry.scores) {
+        sum.hit += entry.scores.hit;
+        sum.total += entry.scores.total;
+      }
+      return sum;
+    }, {hit: 0, total: 0});
+    const scoreMetric = filter === "nba" ? metric(scoreLabel, "—", "僅適用足球賽事", false) :
+      details(footballScores, scoreLabel);
     $("#performance-metrics").replaceChildren(details(tally?.winner ?? empty, "勝負命中率"),
       details(weighted, "大小分命中率", `${weighted.hit}／${weighted.total}・走盤 ${totals.push}`),
-      details(tally?.scores ?? empty, "三比分命中率"));
+      scoreMetric);
   }
 
   function renderSources() {
