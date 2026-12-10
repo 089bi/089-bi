@@ -452,6 +452,29 @@
     return block;
   }
 
+  function spreadForecast(row) {
+    const section = el("section");
+    section.append(el("h4", "", "讓分盤"));
+    const spread = row.estimate ?
+      {...row.market?.handicap, probabilities: row.estimate.handicap} : row.evaluation?.spread;
+    if (!Number.isFinite(spread?.line) || !spread.probabilities) {
+      section.append(el("p", "plain-muted", `目前未取得 ${minimumBookmakers} 家同線讓分報價。`));
+      return section;
+    }
+    const {line, books, probabilities: [awayCovers, , push, , homeCovers]} = spread;
+    const values = el("div", "totals-row");
+    const addProbability = (label, p) => {
+      const item = el("span", "", label + " ");
+      item.append(el("strong", "", probability(p)));
+      values.append(item);
+    };
+    addProbability(`${row.home.name} ${signed(line)} 過盤`, homeCovers);
+    addProbability(`${row.away.name} ${signed(-line)} 過盤`, awayCovers);
+    if (push > 0) addProbability("走盤", push);
+    section.append(el("p", "plain-muted", `${books} 家同線・含延長賽`), values);
+    return section;
+  }
+
   function renderDetail(item) {
     const panel = $("#detail");
     $("#matches").hidden = Boolean(item && mobileLayout.matches && detailOrigin);
@@ -460,6 +483,7 @@
     if (!item) return;
     panel.tabIndex = -1;
     const {group, row} = item;
+    const nba = group.key === "nba";
     const head = el("div", "detail-head");
     const kicker = el("div", "detail-kicker");
     kicker.append(el("span", "", "單場分析"), leagueTag(group));
@@ -485,6 +509,7 @@
       body.append(el("p", "fixture-status", fixtureStatus(row)));
       if (row.observedScore) body.append(el("p", "observed-score", `${row.observedScore.join("–")}（主－客）`));
       body.append(renderVerification(row));
+      if (nba && row.evaluation?.spread) body.append(spreadForecast(row));
       if (story) body.append(previewEvidence(story));
       if (row.status === "scheduled" && row.time > Date.now()) {
         body.append(el("p", "plain-muted", row.time >= (report.forecastThrough ?? report.to) ?
@@ -499,7 +524,7 @@
     const quarter = estimate.line * 2 % 1 !== 0;
     metrics.append(metric("大小盤線", String(estimate.line),
       multipleBooks(row.market) && row.market.total ? "多莊家同線盤" : "模型參考線", true),
-      metric("預估總分", estimate.expectedTotal.toFixed(1), group.key === "nba" ? "含延長賽" : "90 分鐘含補時"));
+      metric("預估總分", estimate.expectedTotal.toFixed(1), nba ? "含延長賽" : "90 分鐘含補時"));
     const totals = el("div", "totals-row");
     const words = quarter ? ["全小", "半小", "走盤", "半大", "全大"] : ["小分", "半小", "走盤", "半大", "大分"];
     estimate.totals.forEach((value, index) => {
@@ -515,7 +540,9 @@
       scores.append(card);
     }
     if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row));
-    body.append(metrics, totals, el("h4", "", "三個預測比分（主－客）"), scores);
+    body.append(metrics, totals);
+    if (nba) body.append(spreadForecast(row));
+    body.append(el("h4", "", "三個預測比分（主－客）"), scores);
     if (story) body.append(previewEvidence(story));
     const recentForm = formEvidence(row);
     if (recentForm) body.append(recentForm);
