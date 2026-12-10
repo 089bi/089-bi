@@ -683,7 +683,7 @@
     $("#performance").hidden = !data;
     if (!data) return;
     const scope = filter === "all" ? "全部賽事" : report.groups.find(group => group.key === filter)?.name;
-    $("#performance-scope").textContent = `自 ${data.since} 起累計・${scope}・統計更新 ${shortTime(report.updated)}`;
+    $("#performance-scope").textContent = `自 ${data.since} 起累計・${scope}・統計更新 ${shortTime(report.resultsUpdated ?? report.updated)}`;
     const empty = {hit: 0, total: 0};
     const tally = filter === "all" ? data.all : data.leagues[filter];
     const pending = tally?.pending ?? 0;
@@ -761,7 +761,8 @@
     try {
       const fresh = await readPublishedReport(now, explicit);
       if (!reportIsValid(fresh)) throw new Error("Invalid report");
-      if (!reportIsValid(report) || fresh.updated > report.updated) {
+      if (!reportIsValid(report) || fresh.updated > report.updated ||
+          (fresh.updated === report.updated && (fresh.resultsUpdated ?? fresh.updated) > (report.resultsUpdated ?? report.updated))) {
         report = fresh;
         render();
       } else if (explicit) showReportCaption();
