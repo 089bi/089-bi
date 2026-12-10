@@ -450,13 +450,19 @@
     const totalGrades = {"-2": ["未中", "miss"], "-1": ["半失", "half"], 0: ["走盤", ""], 1: ["半中", "half"], 2: ["命中", "hit"]};
     grade(`大小・${sideNames[result.side] ?? "無選擇"} ${result.line}`,
       ...(totalGrades[result.totalGrade] ?? ["無明確方向", ""]));
+    if (result.spread?.pick) {
+      const home = result.spread.pick === "home";
+      const team = home ? row.home : row.away;
+      grade(`讓分・${team.name} ${signed(home ? result.spread.line : -result.spread.line)}`,
+        ...(totalGrades[result.spread.grade * 2] ?? ["待核對", ""]));
+    }
     grade(`預測比分・${result.scores.map(score => score.join("–")).join("／")}`, ...outcome(result.scoreGrade));
     block.append(grades);
     return block;
   }
 
   function spreadForecast(row) {
-    const section = el("section");
+    const section = el("section", "detail-win spread-forecast");
     section.append(el("h4", "", "讓分盤"));
     const spread = row.estimate ?
       {...row.market?.handicap, probabilities: row.estimate.handicap} : row.evaluation?.spread;
@@ -465,16 +471,16 @@
       return section;
     }
     const {line, books, probabilities: [awayCovers, , push, , homeCovers]} = spread;
-    const values = el("div", "totals-row");
-    const addProbability = (label, p) => {
-      const item = el("span", "", label + " ");
-      item.append(el("strong", "", probability(p)));
+    const values = el("div", "detail-win-outcomes");
+    const addProbability = (team, side, points, p) => {
+      const item = el("div", `detail-win-outcome ${side}`);
+      item.append(el("span", "detail-win-team", team), el("span", "spread-line", signed(points)),
+        el("strong", "", probability(p)), el("span", "detail-win-label", "過盤機率"));
       values.append(item);
     };
-    addProbability(`${row.home.name} ${signed(line)} 過盤`, homeCovers);
-    addProbability(`${row.away.name} ${signed(-line)} 過盤`, awayCovers);
-    if (push > 0) addProbability("走盤", push);
-    section.append(el("p", "plain-muted", `${books} 家同線・含延長賽`), values);
+    addProbability(row.home.name, "home", line, homeCovers);
+    addProbability(row.away.name, "away", -line, awayCovers);
+    section.append(values, el("p", "spread-caption", `${books} 家同線・含延長賽${push > 0 ? `・走盤 ${probability(push)}` : ""}`));
     return section;
   }
 
@@ -694,11 +700,13 @@
       }
       return sum;
     }, {hit: 0, total: 0});
-    const scoreMetric = filter === "nba" ? metric(scoreLabel, "—", "僅適用足球賽事", false) :
+    const spread = tally?.spread ?? {...empty, push: 0};
+    const leagueMetric = filter === "nba" ? metric("讓分命中率", spread.total ? probability(spread.hit / spread.total) : "—",
+      spread.total || spread.push ? `${spread.hit}／${spread.total}・走盤 ${spread.push}` : "累積中", false) :
       details(footballScores, scoreLabel);
     $("#performance-metrics").replaceChildren(details(tally?.winner ?? empty, "勝負命中率"),
       details(weighted, "大小分命中率", `${weighted.hit}／${weighted.total}・走盤 ${totals.push}`),
-      scoreMetric);
+      leagueMetric);
   }
 
   function renderSources() {

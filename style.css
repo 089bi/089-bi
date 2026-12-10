@@ -159,6 +159,11 @@ h2, h3, p { margin-top: 0; }
 .detail-win-outcome.home strong { color: var(--lime); }
 .detail-win-outcome.away strong { color: #bdd6f7; }
 .detail-win-empty { color: var(--muted); font-size: .86rem; margin: 0; }
+.spread-forecast .detail-win-outcome { gap: 5px; padding: 12px 7px; }
+.spread-forecast .detail-win-team { font-size: .94rem; }
+.spread-forecast .spread-line { color: var(--text); font-size: 1.16rem; font-weight: 740; font-variant-numeric: tabular-nums; }
+.spread-forecast .detail-win-outcome strong { font-size: clamp(1.45rem, 5vw, 1.95rem); }
+.spread-caption { margin: 8px 0 0; color: var(--muted); font-size: .84rem; }
 .preview-note { margin-bottom: 8px; color: #b4c8af; font-size: .82rem; }
 .fixture-status { color: #cce3c9; font-size: .91rem; margin-bottom: 3px; }
 .observed-score { font-weight: 740; font-size: 1.2rem; margin: 2px 0; }
