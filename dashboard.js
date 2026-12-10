@@ -245,11 +245,14 @@
     if (market.total) messages.push(`大小 ${market.total.line} 共 ${market.total.books} 家，大分去水機率 ${probability(market.total.over)}。`);
     else messages.push("大小盤未達同一條盤線 3 家的門檻。");
     if (market.total?.bookmakers?.length) messages.push(`大小盤：${market.total.bookmakers.join("、")}。`);
-    const changes = [];
-    if (move?.h2h) changes.push(...move.h2h.map((value, i) => `${labels[i]} ${signed(value * 100)} 個百分點`));
-    if (move?.line != null) changes.push(`大小盤線 ${signed(move.line)}`);
-    if (move?.totalOver != null) changes.push(`${move.totalOverLine} 大分機率 ${signed(move.totalOver * 100)} 個百分點`);
-    messages.push(changes.length ? `相較 ${shortTime(move.time)} 同一批莊家，${changes.join("、")}。` : "尚無符合家數的較早快照可比較。");
+    if (move?.h2h) messages.push(`相較 ${shortTime(move.time)} 同一批 ${move.winBooks} 家勝負盤，${move.h2h.map((value, i) =>
+      `${labels[i]} ${signed(value * 100)} 個百分點`).join("、")}。`);
+    if (!move?.totalLine && move?.line != null) messages.push(`相較 ${shortTime(move.time)}，大小盤線 ${signed(move.line)}。`);
+    if (move?.totalOver != null) {
+      const coverage = move.totalOverBooks ? `同一批 ${move.totalOverBooks} 家` : "同一批莊家";
+      messages.push(`相較 ${shortTime(move.totalOverTime ?? move.time)} ${coverage}的 ${move.totalOverLine} 同線報價，大分去水機率 ${signed(move.totalOver * 100)} 個百分點。`);
+    }
+    if (!move) messages.push("尚無符合家數的較早快照可比較。");
     return evidence("多莊家盤口", [market.h2h ? `勝負 ${market.winBooks} 家` : "", market.total ?
       `大小 ${market.total.books} 家` : ""].filter(Boolean).join("・"), notes(messages));
   }
@@ -475,6 +478,13 @@
     return section;
   }
 
+  function totalLineMovement(move) {
+    if (!move?.totalLine) return "盤線變化・尚無符合家數的較早紀錄";
+    const {from, to, books, time} = move.totalLine;
+    const direction = to > from ? "市場上修總分預期" : to < from ? "市場下修總分預期" : "盤線持平";
+    return `盤線變化 ${from} → ${to}・${direction}（同一批 ${books} 家，基準 ${shortTime(time)}）`;
+  }
+
   function renderDetail(item) {
     const panel = $("#detail");
     $("#matches").hidden = Boolean(item && mobileLayout.matches && detailOrigin);
@@ -541,6 +551,7 @@
     }
     if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row));
     body.append(metrics, totals);
+    if (row.market?.total) body.append(el("p", "plain-muted", totalLineMovement(row.move)));
     if (nba) body.append(spreadForecast(row));
     body.append(el("h4", "", "三個預測比分（主－客）"), scores);
     if (story) body.append(previewEvidence(story));
