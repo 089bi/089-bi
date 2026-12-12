@@ -177,6 +177,17 @@
     }
   }
 
+  function totalFocusLabel(row) {
+    if (row.estimate?.totalFocus) {
+      const {totals, line} = row.estimate;
+      return `大小球精選・${totals[4] > totals[0] ? "大" : "小"} ${line}`;
+    }
+    if (row.evaluation?.totalFocus && row.evaluation.side) {
+      return `大小球精選・${sideNames[row.evaluation.side]} ${row.evaluation.line}`;
+    }
+    return "";
+  }
+
   function matchCard({row, group, id}) {
     const active = isActiveMatch(id);
     const card = el("button", `match${active ? " selected" : ""}`);
@@ -196,6 +207,8 @@
         (row.time < (report.forecastThrough ?? report.to) ? "預測資料不足" : "賽程已公布") : fixtureStatus(row);
       card.append(el("span", "match-state", text));
     }
+    const focus = totalFocusLabel(row);
+    if (focus) card.append(el("span", "match-state", focus));
     card.addEventListener("click", () => selectMatch(id, card));
     return card;
   }
@@ -519,6 +532,8 @@
     const body = el("div", "detail-body");
     body.append(detailWin(row, group));
     panel.append(head, body);
+    const focus = totalFocusLabel(row);
+    if (focus) body.append(el("p", "preview-note", focus));
     const {estimate} = row;
     const story = row.story ?? row.evaluation?.story;
     if (!estimate) {
@@ -686,6 +701,13 @@
     $("#performance-scope").textContent = `自 ${data.since} 起累計・${scope}・統計更新 ${shortTime(report.resultsUpdated ?? report.updated)}`;
     const empty = {hit: 0, total: 0};
     const tally = filter === "all" ? data.all : data.leagues[filter];
+    const focus = tally?.totalFocus;
+    const focusNote = $("#football-total-focus");
+    focusNote.hidden = !focus;
+    if (focus) {
+      const rate = focus.total ? probability(focus.hit / focus.total) : "等待首批賽果";
+      focusNote.textContent = `足球大小球精選 ${rate}・${focus.hit}／${focus.total} 命中・${focus.screened} 場已結算並檢查條件・${focus.pending} 場精選待結算`;
+    }
     const pending = tally?.pending ?? 0;
     $("#performance-count").textContent = `已結算 ${tally?.settled ?? 0} 場・待結算 ${pending} 場${tally?.void ? `・取消 ${tally.void} 場` : ""}`;
     const details = (summary, name, note) => metric(name, summary.total ? probability(summary.hit / summary.total) : "—",
