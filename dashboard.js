@@ -437,7 +437,7 @@
     return evidence("大神分析", `本場 ${tips.filter(tip => tip.included).length} 筆採用`, content);
   }
 
-  function renderVerification(row) {
+  function renderVerification(row, nba) {
     const block = el("div", "verification");
     const result = row.evaluation;
     if (!result) {
@@ -469,7 +469,9 @@
       grade(`讓分・${team.name} ${signed(home ? result.spread.line : -result.spread.line)}`,
         ...(totalGrades[result.spread.grade * 2] ?? ["待核對", ""]));
     }
-    grade(`預測比分・${result.scores.map(score => score.join("–")).join("／")}`, ...outcome(result.scoreGrade));
+    if (!nba && result.scores?.length) {
+      grade(`預測比分・${result.scores.map(score => score.join("–")).join("／")}`, ...outcome(result.scoreGrade));
+    }
     block.append(grades);
     return block;
   }
@@ -539,7 +541,7 @@
     if (!estimate) {
       body.append(el("p", "fixture-status", fixtureStatus(row)));
       if (row.observedScore) body.append(el("p", "observed-score", `${row.observedScore.join("–")}（主－客）`));
-      body.append(renderVerification(row));
+      body.append(renderVerification(row, nba));
       if (nba && row.evaluation?.spread) body.append(spreadForecast(row));
       if (story) body.append(previewEvidence(story));
       if (row.status === "scheduled" && row.time > Date.now()) {
@@ -564,17 +566,19 @@
       item.append(el("strong", "", probability(value)));
       totals.append(item);
     });
-    const scores = el("div", "scores");
-    for (const score of estimate.scores) {
-      const card = el("div", "score");
-      card.append(el("strong", "", `${score.i}–${score.j}`), el("span", "", probability(score.p)));
-      scores.append(card);
-    }
-    if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row));
+    if (row.time <= Date.now() || row.evaluation?.status === "settled") body.append(renderVerification(row, nba));
     body.append(metrics, totals);
     if (row.market?.total) body.append(el("p", "plain-muted", totalLineMovement(row.move)));
     if (nba) body.append(spreadForecast(row));
-    body.append(el("h4", "", "三個預測比分（主－客）"), scores);
+    else if (estimate.scores?.length) {
+      const scores = el("div", "scores");
+      for (const score of estimate.scores) {
+        const card = el("div", "score");
+        card.append(el("strong", "", `${score.i}–${score.j}`), el("span", "", probability(score.p)));
+        scores.append(card);
+      }
+      body.append(el("h4", "", "三個預測比分（主－客）"), scores);
+    }
     if (story) body.append(previewEvidence(story));
     const recentForm = formEvidence(row);
     if (recentForm) body.append(recentForm);
