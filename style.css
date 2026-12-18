@@ -248,3 +248,30 @@ h2, h3, p { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
+
+/* Scheduled football selections */
+#football-picks { margin-top: 26px; }
+.picks-top, .pick-meta, .pick-call { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.picks-top { margin-bottom: 12px; }
+.picks-top h2 { font-size: 1.4rem; margin: 0; }
+.picks-top span, #football-picks p, .pick-meta, .pick-teams { color: var(--muted); font-size: .875rem; }
+#football-picks p { margin: 10px 0 0; }
+#pick-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,265px),1fr)); }
+.pick-card { text-align: left; background: var(--panel); border: 1px solid #374c3b; border-radius: var(--radius); padding: 15px 17px; cursor: pointer; display: grid; gap: 6px; }
+.pick-card:hover { background: var(--panel-up); border-color: var(--lime); }
+.pick-meta .league-tag { font-size: .875rem; }
+.pick-call { font-size: 1.14rem; font-weight: 700; }
+.pick-call strong { font-size: 1.48rem; color: var(--lime); font-variant-numeric: tabular-nums; }
+.pick-note { font-size: 1rem; line-height: 1.5; }
+#pick-analysis { color: var(--text); padding: 0; background: var(--panel); border: 1px solid #46594a; border-radius: 16px; width: min(560px,94vw); max-height: 88dvh; overscroll-behavior: contain; }
+#pick-analysis::backdrop { background: rgb(2 9 5 / 78%); }
+#pick-analysis .detail { position: static; border: none; border-radius: 0; }
+#pick-analysis form { position: sticky; top: 0; display: flex; justify-content: flex-end; background: var(--panel); border-bottom: 1px solid var(--border); z-index: 2; }
+#pick-analysis button { padding: 11px 18px; font-weight: 650; background: transparent; color: var(--lime); border: none; cursor: pointer; }
+#pick-analysis button:focus-visible { outline-offset: -4px; }
+body:has(#pick-analysis[open]) { overflow: hidden; }
+@media (max-width: 760px) {
+  #pick-list { grid-template-columns: 1fr; gap: 9px; }
+  .pick-card { padding: 11px 14px; gap: 3px; }
+  .picks-top h2 { font-size: 1.2rem; }
+}

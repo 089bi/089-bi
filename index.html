@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="dark">
   <title>尊品科技｜賽前雷達</title>
   <meta name="description" content="尊品科技賽前雷達提供 NBA、英超、歐國聯、歐冠、歐霸聯賽、西甲、德甲、義甲、法甲、挪超的賽前勝率與大小分，以及足球波膽與 NBA 讓分。">
-  <link rel="stylesheet" href="./style.css?v=7">
+  <link rel="stylesheet" href="./style.css?v=8">
   <script src="./report-data.js" defer></script>
-  <script src="./dashboard.js?v=13" defer></script>
+  <script src="./dashboard.js?v=14" defer></script>
 </head>
 <body>
   <a class="skip" href="#schedule">跳到賽事列表</a>
@@ -32,6 +32,15 @@
         <div class="hero-meta"><span id="report-window">讀取報告期間</span><span class="meta-divider"></span><span>每日 16:00 更新</span></div>
       </div>
     </section>
+    <section id="football-picks" aria-labelledby="picks-title" hidden>
+      <div class="picks-top"><h2 id="picks-title">五大聯賽精選</h2><span>12/19（六）・台灣時間</span></div>
+      <div id="pick-list"></div>
+      <p>不讓分勝率含補時，依最新報告顯示。點選場次查看單場分析。</p>
+    </section>
+    <dialog id="pick-analysis" aria-label="五大聯賽精選單場分析">
+      <form method="dialog"><button type="submit" autofocus>返回精選</button></form>
+      <div class="detail"></div>
+    </dialog>
     <section id="schedule" class="schedule" aria-labelledby="schedule-title">
       <div class="section-head">
         <div><h2 id="schedule-title">賽事總覽</h2><p id="count" class="board-caption" aria-live="polite">正在讀取賽事</p></div>

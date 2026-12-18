@@ -101,10 +101,10 @@
     return root;
   }
 
-  function detailWin(row, group) {
+  function detailWin(row, group, scope) {
     const section = el("section", "detail-win");
     const title = el("h4", "", "本場預測勝率");
-    title.id = "detail-win-title";
+    title.id = scope + "-win-title";
     section.setAttribute("aria-labelledby", title.id);
     section.append(title);
 
@@ -506,9 +506,59 @@
     return `盤線變化 ${from} → ${to}・${direction}（同一批 ${books} 家，基準 ${shortTime(time)}）`;
   }
 
-  function renderDetail(item) {
-    const panel = $("#detail");
-    $("#matches").hidden = Boolean(item && mobileLayout.matches && detailOrigin);
+  // One dated selection. Resolve forecasts by fixture, never by list position.
+  const picks = [
+    ["bundesliga", "401884700", 0, "拜仁主場佔優，但凱恩傷缺、基米希停賽。"],
+    ["seriea", "401874996", 2, "國米近五年對萊切八戰全勝。"],
+    ["epl", "401879199", 0, "曼城主場佔優，赫爾城近五場保持不敗。"],
+  ];
+  let pickTimer;
+  function renderPicks(now) {
+    const list = $("#pick-list");
+    const dialog = $("#pick-analysis");
+    if (!list || !dialog) return;
+    clearTimeout(pickTimer);
+    const cards = [];
+    let next = Infinity;
+    for (const [key, id, side, note] of picks) {
+      const group = report.groups.find(g => g.key === key);
+      const fixture = group?.fixtures?.find(f => f.id === id);
+      const row = group?.rows.find(r => r.id === id);
+      if (!row || fixture?.status !== "scheduled" || fixture.timeKnown === false ||
+          fixture.time !== row.time || row.time <= now || dateKey.format(row.time) !== "2026-12-19") continue;
+      const win = row.estimate?.win;
+      if (!Number.isFinite(win?.[side]) || win[side] !== Math.max(...win)) continue;
+      next = Math.min(next, row.time);
+      const item = {id: key + "-" + id, group, row: {...fixture, ...row}};
+      const card = el("button", "pick-card");
+      card.type = "button";
+      card.dataset.pick = id;
+      card.setAttribute("aria-haspopup", "dialog");
+      const meta = el("span", "pick-meta");
+      const price = row.market?.winBooks >= 3 ? row.market.winBooks + " 家勝負盤" : "未納入即時勝負盤";
+      meta.append(leagueTag(group), el("span", "", hourMinute.format(row.time) + " 開賽 · " + price));
+      const call = el("span", "pick-call", (side === 0 ? row.home.name + " 主勝" : row.away.name + " 客勝"));
+      call.append(el("strong", "", probability(win[side])));
+      card.append(meta, call, el("span", "pick-teams", row.away.name + "（客）@ " + row.home.name + "（主）"), el("span", "pick-note", note));
+      const display = () => renderDetail(item, dialog.querySelector(".detail"));
+      card.addEventListener("click", () => {
+        if (Date.now() >= row.time) return renderPicks(Date.now());
+        dialog.dataset.pick = id;
+        display();
+        dialog.showModal();
+        dialog.scrollTop = 0;
+      });
+      if (dialog.open && dialog.dataset.pick === id) display();
+      cards.push(card);
+    }
+    if (dialog.open && !cards.some(c => c.dataset.pick === dialog.dataset.pick)) dialog.close();
+    list.replaceChildren(...cards);
+    $("#football-picks").hidden = !cards.length;
+    if (Number.isFinite(next)) pickTimer = setTimeout(() => renderPicks(Date.now()), Math.min(next - now + 100, 2147483647));
+  }
+
+  function renderDetail(item, panel = $("#detail")) {
+    if (panel.id === "detail") $("#matches").hidden = Boolean(item && mobileLayout.matches && detailOrigin);
     panel.replaceChildren();
     panel.hidden = !item;
     if (!item) return;
@@ -525,14 +575,14 @@
     if (row.home.original || row.away.original) {
       head.append(el("div", "original-teams", `${row.home.original ?? row.home.name} · ${row.away.original ?? row.away.name}`));
     }
-    if (mobileLayout.matches) {
+    if (panel.id === "detail" && mobileLayout.matches) {
       const back = el("button", "detail-return", "返回賽事列表");
       back.type = "button";
       back.addEventListener("click", returnToMatches);
       head.append(back);
     }
     const body = el("div", "detail-body");
-    body.append(detailWin(row, group));
+    body.append(detailWin(row, group, panel.id || "pick"));
     panel.append(head, body);
     const focus = totalFocusLabel(row);
     if (focus) body.append(el("p", "preview-note", focus));
@@ -759,6 +809,7 @@
     renderScheduleTools();
     renderFilters(now);
     renderBoard(now);
+    renderPicks(now);
     renderSources();
   }
 
@@ -815,7 +866,10 @@
   });
   render();
   if (online) {
-    const refreshVisible = () => { if (!document.hidden) refresh(false); };
+    const refreshVisible = () => { if (!document.hidden) {
+      if (reportIsValid(report) && $("#football-picks:not([hidden])")) renderPicks(Date.now());
+      refresh(false);
+    } };
     document.addEventListener("visibilitychange", refreshVisible);
     window.setInterval(refreshVisible, refreshInterval);
     refreshVisible();
