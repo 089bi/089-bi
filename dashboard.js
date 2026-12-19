@@ -182,7 +182,7 @@
     }
   }
 
-  function matchCard({row, group, id}) {
+  function matchCard({row, group, id, picks}) {
     const active = isActiveMatch(id);
     const card = el("button", `match${active ? " selected" : ""}`);
     card.type = "button";
@@ -210,6 +210,14 @@
       const text = row.evaluation?.status === "settled" ? "完賽・已核對預測" : row.status === "scheduled" && row.time > Date.now() ?
         (row.time < (report.forecastThrough ?? report.to) ? "預測資料不足" : "賽程已公布") : fixtureStatus(row);
       card.append(el("span", "match-state", text));
+    }
+    if (picks?.length) {
+      card.classList.add("featured-match");
+      for (const {label,p,source} of picks) {
+        const info=el("span","featured-line");
+        info.append(el("span","",label),el("small","",source),el("strong","",probability(p)));
+        card.append(info);
+      }
     }
     card.addEventListener("click", () => selectMatch(id, card));
     return card;
@@ -589,7 +597,7 @@
     if (!cards.length) list.append(el("p","picks-empty",paid ?
       "目前時間範圍內沒有達標的盤口。" : "今日精選尚未公布。"));
     section.hidden = false;
-    if (Number.isFinite(next)) pickTimer = setTimeout(()=>{if(report) renderPicks(serverNow())},Math.min(next-now+80,2147483647));
+    if (Number.isFinite(next)) pickTimer = setTimeout(()=>{if(report) { const t=serverNow(); renderBoard(t); renderPicks(t); }},Math.min(next-now+80,2147483647));
   }
 
   function renderDetail(item, panel = $("#detail")) {
@@ -689,10 +697,30 @@
       .sort((a, b) => a.row.time - b.row.time);
   }
 
+  function placeFeaturedFirst(items, now) {
+    const pinned=[], ordinary=[];
+    for (const item of items) {
+      const {row,group,id}=item;
+      const fixture=group.fixtures?.find(f=>f.id===row.id);
+      const eligible=fixture?.status==="scheduled" && fixture.timeKnown!==false &&
+        row.time===fixture.time && row.time>now && row.estimate;
+      let picks=[];
+      if (eligible && allowed(id)) {
+        if (!member()) picks=recommendations(row,group.key==="nba",0).slice(0,1);
+        else if (row.time-now<=pickWindowMs(group.key)) {
+          picks=recommendations(row,group.key==="nba",.577);
+        }
+      }
+      if (picks.length) pinned.push({...item,picks});
+      else ordinary.push(item);
+    }
+    return [...pinned,...ordinary];
+  }
+
   function matchesByDate(items, now) {
     const days = new Map();
     for (const item of items) {
-      const date = dateKey.format(item.row.time);
+      const date = item.picks ? "featured" : dateKey.format(item.row.time);
       if (!days.has(date)) days.set(date, []);
       days.get(date).push(item);
     }
@@ -700,10 +728,11 @@
     return [...days].map(([date, matches]) => {
       const heading = el("h3", "fixture-day");
       heading.id = `matches-on-${date}`;
-      const stamp = el("time", "", `${date.slice(5).replace("-", "/")} ${dayName.format(matches[0].row.time)}${date === today ? "（今天）" : ""}`);
-      stamp.dateTime = date;
+      const highlighted = date === "featured";
+      const stamp = highlighted ? el("span","featured-label","精選賽事") : el("time", "", `${date.slice(5).replace("-", "/")} ${dayName.format(matches[0].row.time)}${date === today ? "（今天）" : ""}`);
+      if (!highlighted) stamp.dateTime = date;
       heading.append(stamp, el("span", "fixture-day-count", `${matches.length} 場`));
-      const group = el("section", "fixture-group");
+      const group = el("section", highlighted ? "fixture-group featured-first" : "fixture-group");
       group.setAttribute("aria-labelledby", heading.id);
       group.append(heading, ...matches.map(matchCard));
       return group;
@@ -711,7 +740,8 @@
   }
 
   function renderBoard(now = Date.now()) {
-    const items = visibleMatches(now);
+    now = serverNow();
+    const items = placeFeaturedFirst(visibleMatches(now), now);
     const unlocked = items.filter(item=>allowed(item.id));
     $(".board").classList.toggle("only-fixtures", !unlocked.length);
     if (!unlocked.some(item => item.id === selected)) {
@@ -788,7 +818,7 @@
     $("#performance").hidden = !data;
     if (!data) return;
     const scope = filter === "all" ? "全部賽事" : report.groups.find(group => group.key === filter)?.name;
-    $("#performance-scope").textContent = `自 ${data.since} 21:00 起累計・${scope}・統計更新 ${shortTime(report.resultsUpdated ?? report.updated)}`;
+    $("#performance-scope").textContent = `${scope}・統計更新 ${shortTime(report.resultsUpdated ?? report.updated)}`;
     const empty = {hit: 0, total: 0};
     const tally = filter === "all" ? data.all : data.leagues[filter];
     const pending = tally?.pending ?? 0;
@@ -1023,7 +1053,7 @@
   const resume=()=>{
     tick();
     if (document.hidden || $("#refresh").disabled) return;
-    if (report) renderPicks(serverNow());
+    if (report) { const t=serverNow(); if (document.visibilityState==="visible" && !detailOrigin) renderBoard(t); renderPicks(t); }
     refresh(false);
   };
   document.addEventListener("visibilitychange",resume);

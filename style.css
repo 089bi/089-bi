@@ -342,3 +342,13 @@ body:has(#pick-analysis[open]) { overflow: hidden; }
   .code-line button { padding:0 9px; font-size:.94rem }
   #pass-code::placeholder { font-size:.90rem }
 }
+/* Featured fixtures are the first, non-duplicated group in the filtered list. */
+.featured-first .fixture-day { background:linear-gradient(105deg,#273c1c,#172319); border:1px solid #57773a; color:var(--lime); }
+.featured-label { display:inline-flex; align-items:center; gap:.56rem; }
+.featured-label::before { content:""; width:1.04rem; height:1.04rem; background:var(--lime); clip-path:polygon(50% 0%,62% 35%,100% 37%,70% 60%,80% 98%,50% 77%,20% 98%,30% 60%,0 37%,38% 35%); }
+.match.featured-match { border-color:#4b6738; background:linear-gradient(115deg,#19271b,#131c16); }
+.match.featured-match:hover,.match.featured-match.selected { border-color:var(--lime); }
+.featured-line { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; padding-top:.52rem; border-top:1px solid #364634; font-size:1rem; font-weight:650; }
+.featured-line small { font-size:.875rem; font-weight:400; color:var(--muted); }
+.featured-line strong { color:var(--lime); margin-left:auto; font-size:1.12rem; font-variant-numeric:tabular-nums; }
+@media (max-width:420px) { .featured-line { gap:.38rem; } .featured-line small { font-size:.82rem; } }
