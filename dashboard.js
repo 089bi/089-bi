@@ -13,12 +13,16 @@
   const sideNames = {home: "主勝", away: "客勝", draw: "和局", over: "大分", under: "小分"};
   const day = 86_400_000;
   const upcoming = "upcoming";
-  const online = location.protocol === "https:" || location.protocol === "http:";
-  const hosted = online && location.pathname.startsWith("/dashboard/");
+  const service = "https://radar-access-089bi.deepkumquat6.chatgpt.site/v1/";
+  const storageKey = "089-bi:pass:v1";
+  let report, access = null, featured = "", grant = "", generation = 0, lastRefresh = 0, shownDay = "";
+  let baseTime = Date.now(), baseTick = performance.now(), baseWall = baseTime;
+  const serverNow = () => baseTime + Math.max(0,performance.now()-baseTick,Date.now()-baseWall);
+  const member = () => access !== null && access.expires > serverNow();
+  const allowed = id => member() || (!access && Boolean(featured) && id === featured && dateKey.format(serverNow())===shownDay);
+  try { grant = sessionStorage.getItem(storageKey) || ""; } catch {}
   const mobileLayout = window.matchMedia("(max-width: 760px)");
   const refreshInterval = 120_000;
-  let lastRefresh = 0;
-  let report = window.PREGAME_REPORT;
   let filter = "all";
   let selected = "";
   let selectedDate = upcoming;
@@ -138,6 +142,7 @@
 
   function markActiveMatch() {
     for (const button of $("#matches").querySelectorAll(".match")) {
+      if (button.disabled) continue;
       const active = isActiveMatch(button.dataset.id);
       button.classList.toggle("selected", active);
       button.setAttribute("aria-pressed", String(active));
@@ -163,7 +168,7 @@
       return;
     }
     const item = visibleMatches().find(match => match.id === id);
-    if (!item) return;
+    if (!item || !allowed(id)) return;
     selected = id;
     if (mobileLayout.matches) {
       detailOrigin = {id, top: card.getBoundingClientRect().top, scrollY: window.scrollY};
@@ -175,17 +180,6 @@
       detail.querySelector(".detail-return").focus({preventScroll: true});
       detail.scrollIntoView({block: "start", behavior: "instant"});
     }
-  }
-
-  function totalFocusLabel(row) {
-    if (row.estimate?.totalFocus) {
-      const {totals, line} = row.estimate;
-      return `大小球精選・${totals[4] > totals[0] ? "大" : "小"} ${line}`;
-    }
-    if (row.evaluation?.totalFocus && row.evaluation.side) {
-      return `大小球精選・${sideNames[row.evaluation.side]} ${row.evaluation.line}`;
-    }
-    return "";
   }
 
   function matchCard({row, group, id}) {
@@ -200,6 +194,16 @@
     const teams = el("div", "teams");
     teams.append(teamLabel(row.home, false), el("span", "versus", row.observedScore?.join("–") ?? "VS"), teamLabel(row.away, true));
     card.append(header, teams);
+    if (!allowed(id)) {
+      card.disabled = true;
+      card.classList.add("locked");
+      card.removeAttribute("aria-controls");
+      card.removeAttribute("aria-pressed");
+      const label = el("span","locked-caption");
+      label.append(el("i","padlock"),document.createTextNode("會員限定分析"));
+      card.append(label);
+      return card;
+    }
     if (row.estimate) {
       card.append(winBar(row.estimate.win));
     } else {
@@ -207,8 +211,6 @@
         (row.time < (report.forecastThrough ?? report.to) ? "預測資料不足" : "賽程已公布") : fixtureStatus(row);
       card.append(el("span", "match-state", text));
     }
-    const focus = totalFocusLabel(row);
-    if (focus) card.append(el("span", "match-state", focus));
     card.addEventListener("click", () => selectMatch(id, card));
     return card;
   }
@@ -506,58 +508,92 @@
     return `盤線變化 ${from} → ${to}・${direction}（同一批 ${books} 家，基準 ${shortTime(time)}）`;
   }
 
-  // One dated selection. Resolve forecasts by fixture, never by list position.
-  const picks = [
-    ["bundesliga", "401884700", 0, "拜仁主場佔優，但凱恩傷缺、基米希停賽。"],
-    ["seriea", "401874996", 2, "國米近五年對萊切八戰全勝。"],
-    ["epl", "401879199", 0, "曼城主場佔優，赫爾城近五場保持不敗。"],
-  ];
+  // The threshold is checked before display rounding. Push / half-win bins never count as a full win.
+  const pickWindowMs = key => (key === "nba" ? 12 : 8) * 3600_000;
+  function recommendations(row, nba, minimum) {
+    const result = [];
+    const e = row.estimate;
+    if (!e) return result;
+    const add = (label,p,source) => {
+      if (Number.isFinite(p) && p >= minimum && p <= 1) result.push({label,p,source});
+    };
+    if (Number.isFinite(e.line) && e.totals?.length === 5) {
+      const real = row.market?.total?.books >= minimumBookmakers && row.market.total.line === e.line;
+      const source = real ? row.market.total.books + " 家同線" : "模型參考線";
+      const unit = nba ? "分" : "球";
+      add("小" + unit + " " + e.line, e.totals[0],source);
+      add("大" + unit + " " + e.line, e.totals[4],source);
+    }
+    const line = row.market?.handicap;
+    if (Number.isFinite(line?.line) && line.books >= minimumBookmakers && e.handicap?.length === 5) {
+      const source = "讓分盤・" + line.books + " 家同線";
+      add(row.home.name + " " + signed(line.line), e.handicap[4],source);
+      add(row.away.name + " " + signed(-line.line), e.handicap[0],source);
+    }
+    return result.sort((a,b) => b.p - a.p);
+  }
+
   let pickTimer;
   function renderPicks(now) {
-    const list = $("#pick-list");
-    const dialog = $("#pick-analysis");
-    if (!list || !dialog) return;
     clearTimeout(pickTimer);
+    const section = $("#football-picks"), list = $("#pick-list"), dialog = $("#pick-analysis");
+    const paid = member();
     const cards = [];
     let next = Infinity;
-    for (const [key, id, side, note] of picks) {
-      const group = report.groups.find(g => g.key === key);
-      const fixture = group?.fixtures?.find(f => f.id === id);
-      const row = group?.rows.find(r => r.id === id);
-      if (!row || fixture?.status !== "scheduled" || fixture.timeKnown === false ||
-          fixture.time !== row.time || row.time <= now || dateKey.format(row.time) !== "2026-12-19") continue;
-      const win = row.estimate?.win;
-      if (!Number.isFinite(win?.[side]) || win[side] !== Math.max(...win)) continue;
-      next = Math.min(next, row.time);
-      const item = {id: key + "-" + id, group, row: {...fixture, ...row}};
-      const card = el("button", "pick-card");
+    for (const group of report.groups) for (const row of group.rows) {
+      const fixture = group.fixtures?.find(f => f.id === row.id);
+      const id = group.key + "-" + row.id;
+      if (!fixture || !row.estimate || !allowed(id)) continue;
+      if (paid) {
+        if (fixture.status !== "scheduled" || fixture.timeKnown === false || fixture.time !== row.time || row.time <= now) continue;
+        const pickWindow = pickWindowMs(group.key);
+        if (row.time > now + pickWindow) {
+          next = Math.min(next, row.time - pickWindow);
+          continue;
+        }
+        next = Math.min(next, row.time);
+      }
+      const bets = recommendations(row,group.key==="nba",paid ? .577 : 0);
+      if (paid && !bets.length) continue;
+      const item = {id,group,row:{...fixture,...row}};
+      const card = el("button","pick-card");
       card.type = "button";
       card.dataset.pick = id;
-      card.setAttribute("aria-haspopup", "dialog");
-      const meta = el("span", "pick-meta");
-      const price = row.market?.winBooks >= 3 ? row.market.winBooks + " 家勝負盤" : "未納入即時勝負盤";
-      meta.append(leagueTag(group), el("span", "", hourMinute.format(row.time) + " 開賽 · " + price));
-      const call = el("span", "pick-call", (side === 0 ? row.home.name + " 主勝" : row.away.name + " 客勝"));
-      call.append(el("strong", "", probability(win[side])));
-      card.append(meta, call, el("span", "pick-teams", row.away.name + "（客）@ " + row.home.name + "（主）"), el("span", "pick-note", note));
-      const display = () => renderDetail(item, dialog.querySelector(".detail"));
-      card.addEventListener("click", () => {
-        if (Date.now() >= row.time) return renderPicks(Date.now());
+      card.setAttribute("aria-haspopup","dialog");
+      const meta = el("span","pick-meta");
+      meta.append(leagueTag(group),el("span","",shortTime(row.time) + (row.time>now?" 開賽":"・"+fixtureStatus(fixture))));
+      card.append(meta,el("span","pick-teams",row.home.name+"（主） vs "+row.away.name+"（客）"));
+      for (const pick of paid ? bets : bets.slice(0,1)) {
+        const line = el("span","pick-call",pick.label);
+        line.append(el("strong","",probability(pick.p)));
+        card.append(line,el("span","pick-price",pick.source));
+      }
+      card.append(el("span","pick-note",paid?"查看單場分析":"免費查看完整分析"));
+      const display = () => renderDetail(item,dialog.querySelector(".detail"));
+      card.addEventListener("click",()=>{
+        if (!allowed(id) || (paid && serverNow() >= row.time)) return tick();
         dialog.dataset.pick = id;
         display();
         dialog.showModal();
         dialog.scrollTop = 0;
       });
-      if (dialog.open && dialog.dataset.pick === id) display();
-      cards.push(card);
+      if (dialog.open && dialog.dataset.pick===id) display();
+      cards.push({card,time:row.time});
     }
-    if (dialog.open && !cards.some(c => c.dataset.pick === dialog.dataset.pick)) dialog.close();
-    list.replaceChildren(...cards);
-    $("#football-picks").hidden = !cards.length;
-    if (Number.isFinite(next)) pickTimer = setTimeout(() => renderPicks(Date.now()), Math.min(next - now + 100, 2147483647));
+    if (dialog.open && !cards.some(c=>c.card.dataset.pick===dialog.dataset.pick)) dialog.close();
+    $("#picks-title").textContent = paid ? "會員賽前精選" : "今日免費精選";
+    $("#pick-time").textContent = paid ? cards.length + " 場達標" : "每日 1 場・台灣時間";
+    $("#pick-caption").textContent = paid ? "籃球賽前 12 小時、足球賽前 8 小時內，大小球／分或讓分機率達 57.7% 即列入。開賽後移除。"
+      : "每天提供一場完整分析，其他場次需登入會員。";
+    list.replaceChildren(...cards.sort((a,b)=>a.time-b.time).map(x=>x.card));
+    if (!cards.length) list.append(el("p","picks-empty",paid ?
+      "目前時間範圍內沒有達標的盤口。" : "今日精選尚未公布。"));
+    section.hidden = false;
+    if (Number.isFinite(next)) pickTimer = setTimeout(()=>{if(report) renderPicks(serverNow())},Math.min(next-now+80,2147483647));
   }
 
   function renderDetail(item, panel = $("#detail")) {
+    if (item && !allowed(item.id)) item = null;
     if (panel.id === "detail") $("#matches").hidden = Boolean(item && mobileLayout.matches && detailOrigin);
     panel.replaceChildren();
     panel.hidden = !item;
@@ -584,8 +620,6 @@
     const body = el("div", "detail-body");
     body.append(detailWin(row, group, panel.id || "pick"));
     panel.append(head, body);
-    const focus = totalFocusLabel(row);
-    if (focus) body.append(el("p", "preview-note", focus));
     const {estimate} = row;
     const story = row.story ?? row.evaluation?.story;
     if (!estimate) {
@@ -678,8 +712,10 @@
 
   function renderBoard(now = Date.now()) {
     const items = visibleMatches(now);
-    if (!items.some(item => item.id === selected)) {
-      selected = items[0]?.id ?? "";
+    const unlocked = items.filter(item=>allowed(item.id));
+    $(".board").classList.toggle("only-fixtures", !unlocked.length);
+    if (!unlocked.some(item => item.id === selected)) {
+      selected = unlocked[0]?.id ?? "";
       detailOrigin = null;
     }
     const list = $("#matches");
@@ -703,7 +739,7 @@
     }
     const estimates = items.filter(item => item.row.estimate).length;
     const scope = filter === "all" ? `${report.groups.length} 項賽事` : report.groups.find(group => group.key === filter)?.name;
-    $("#count").textContent = `${scope}・${items.length} 場比賽・${estimates} 場有預測`;
+    $("#count").textContent = `${scope}・${items.length} 場比賽・` + (member() ? estimates+" 場有預測" : "台灣時間");
     renderDetail(items.find(item => isActiveMatch(item.id)));
     renderPerformance();
   }
@@ -752,16 +788,9 @@
     $("#performance").hidden = !data;
     if (!data) return;
     const scope = filter === "all" ? "全部賽事" : report.groups.find(group => group.key === filter)?.name;
-    $("#performance-scope").textContent = `自 ${data.since} 起累計・${scope}・統計更新 ${shortTime(report.resultsUpdated ?? report.updated)}`;
+    $("#performance-scope").textContent = `自 ${data.since} 21:00 起累計・${scope}・統計更新 ${shortTime(report.resultsUpdated ?? report.updated)}`;
     const empty = {hit: 0, total: 0};
     const tally = filter === "all" ? data.all : data.leagues[filter];
-    const focus = tally?.totalFocus;
-    const focusNote = $("#football-total-focus");
-    focusNote.hidden = !focus;
-    if (focus) {
-      const rate = focus.total ? probability(focus.hit / focus.total) : "等待首批賽果";
-      focusNote.textContent = `足球大小球精選 ${rate}・${focus.hit}／${focus.total} 命中・${focus.screened} 場已結算並檢查條件・${focus.pending} 場精選待結算`;
-    }
     const pending = tally?.pending ?? 0;
     $("#performance-count").textContent = `已結算 ${tally?.settled ?? 0} 場・待結算 ${pending} 場${tally?.void ? `・取消 ${tally.void} 場` : ""}`;
     const details = (summary, name, note) => metric(name, summary.total ? probability(summary.hit / summary.total) : "—",
@@ -786,6 +815,11 @@
   }
 
   function renderSources() {
+    if (!member()) {
+      $("#odds-status").textContent = "賽程採台灣時間。分析綜合多家莊家報價，資料不足時標示模型參考線。";
+      $("#injury-status").textContent = "單場分析整合近期戰績、歷史交手與可取得的傷停資料。";
+      return;
+    }
     const all = report.groups.flatMap(group => group.rows);
     const international = all.filter(row => multipleBooks(row.market)).length;
     const notConnected = report.groups.some(group => group.issues?.some(issue => issue.includes("尚未設定 The Odds API")));
@@ -809,69 +843,192 @@
     renderScheduleTools();
     renderFilters(now);
     renderBoard(now);
-    renderPicks(now);
+    renderPicks(serverNow());
     renderSources();
   }
 
-  async function readPublishedReport(now, explicit) {
-    const url = new URL(hosted ? "/api/report" : "./report-data.js", location.href);
-    if (!hosted) url.searchParams.set("v", String(explicit ? now : Math.floor(now / refreshInterval) * refreshInterval));
-    const response = await fetch(url, {cache: "no-store", signal: window.AbortSignal?.timeout?.(8000)});
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    if (hosted) return response.json();
-    const prefix = "window.PREGAME_REPORT = ";
-    const snapshot = (await response.text()).trim();
-    if (!snapshot.startsWith(prefix) || !snapshot.endsWith(";")) throw new Error("Invalid snapshot");
-    return JSON.parse(snapshot.slice(prefix.length, -1));
+  function message(text) {
+    const box = $("#access-message");
+    box.textContent = text;
+    box.hidden = !text;
   }
 
-  async function refresh(explicit) {
-    if (!online) {
-      if (explicit) location.reload();
+  async function call(path, data) {
+    const response = await fetch(service + path, {
+      method: "POST", mode: "cors", credentials: "omit", cache: "no-store", redirect: "error",
+      headers: {"Content-Type":"text/plain;charset=UTF-8"},
+      body: JSON.stringify(data), signal: window.AbortSignal?.timeout?.(15000)
+    });
+    if (!response.ok) throw Object.assign(new Error("membership"),{status:response.status});
+    return response.json();
+  }
+
+  function remember(value) {
+    grant = value;
+    try {
+      if (value) sessionStorage.setItem(storageKey,value);
+      else sessionStorage.removeItem(storageKey);
+    } catch {}
+  }
+
+  function updateBadge() {
+    const paid = member();
+    $("#activation").hidden = paid;
+    $("#sign-out").hidden = !paid;
+    $("#entry-title").textContent = paid ? "會員分析已開通" : "邀請碼登入";
+    $("#entry-help").textContent = paid ?
+      "台灣時間 " + shortTime(access.expires) + " 到期，所有賽事均可查看。登出不會暫停計時。" :
+      "免費版每天開放 1 場精選。輸入邀請碼即可查看所有場次。";
+    $("#plan-name").textContent = paid ? access.days + " 日版" : "免費版";
+    $("#membership").classList.toggle("active-plan",paid);
+    if (!paid) $("#remaining").textContent = "輸入邀請碼";
+    else countdown();
+  }
+
+  function countdown() {
+    const time = Math.max(0,Math.ceil((access.expires-serverNow())/1000));
+    const days = Math.floor(time / 86400);
+    const hms = [Math.floor(time/3600)%24,Math.floor(time/60)%60,time%60].map(x=>String(x).padStart(2,"0")).join(":");
+    $("#remaining").textContent = "剩 " + (days ? days+"天 " : "") + hms;
+  }
+
+  function clearAnalysis() {
+    clearTimeout(pickTimer);
+    const dialog = $("#pick-analysis");
+    if (dialog.open) dialog.close();
+    dialog.querySelector(".detail").replaceChildren();
+    $("#football-picks").hidden = true;
+    $("#pick-list").replaceChildren();
+    $("#matches").hidden = false;
+    $("#matches").replaceChildren();
+    $("#detail").replaceChildren();
+    $("#detail").hidden = true;
+    $("#filters").replaceChildren();
+    $("#schedule-tools").hidden = true;
+    $("#performance").hidden = true;
+    $("#count").textContent = "正在讀取賽程";
+    report = null;
+    selected = featured = shownDay = "";
+    detailOrigin = null;
+  }
+
+  function leave(reason) {
+    generation++;
+    access = null;
+    remember("");
+    clearAnalysis();
+    updateBadge();
+    message(reason);
+    refresh(true);
+  }
+
+  function tick() {
+    if (access && !member()) return leave("邀請碼已到期，已切換為免費版。");
+    if (access) countdown();
+    if (shownDay && !access && shownDay!==dateKey.format(serverNow())) {
+      clearAnalysis();
+      refresh(true);
+    }
+  }
+
+  async function refresh(explicit,code) {
+    if (!explicit && Date.now()-lastRefresh < 5000) return;
+    const attempt = ++generation;
+    const btn = $("#refresh"), form = $("#activation");
+    const submit = form.querySelector("button");
+    btn.disabled = true;
+    submit.disabled = true;
+    lastRefresh = Date.now();
+    try {
+      const result = await call(code ? "login" : "report",code ? {code} : {session:grant});
+      if (attempt!==generation) return;
+      if (!reportIsValid(result.report) || !Number.isFinite(result.serverTime)) throw Error("format");
+      if ((code || grant) && !(result.access?.expires > result.serverTime)) return leave("已切換為免費版。");
+      const switched = !!result.access !== !!access || result.day!==shownDay;
+      const changed = !report || switched || result.report.updated!==report.updated ||
+        result.report.resultsUpdated!==report.resultsUpdated || result.featured?.id!==report.previewId;
+      baseTime = result.serverTime;
+      baseTick = performance.now();
+      baseWall = Date.now();
+      if (switched) clearAnalysis();
+      access = result.access || null;
+      if (access?.session) remember(access.session);
+      featured = result.featured ? result.featured.key+"-"+result.featured.id : "";
+      shownDay = result.day;
+      report = result.report;
+      report.previewId = result.featured?.id;
+      if (code) { $("#pass-code").value=""; message(""); }
+      updateBadge();
+      if (changed || code || explicit) render();
+      else { showReportCaption(); renderPicks(serverNow()); }
+    } catch (err) {
+      if (attempt!==generation) return;
+      if (code) {
+        message(err.status===401 ? "邀請碼無效、已到期或嘗試次數過多，請確認後再試。" : "登入服務暫時無法連線，請稍後重試。");
+        $("#pass-code").focus();
+      } else if (grant && err.status===401) {
+        leave("登入已失效，請重新輸入有效的邀請碼。");
+      } else {
+        if (!report) {
+          try {
+            const response = await fetch("./report-data.js",{cache:"no-store"});
+            const raw = (await response.text()).trim().replace(/^window\.PREGAME_REPORT = /,"").replace(/;$/,"");
+            const schedule = JSON.parse(raw);
+            if (attempt!==generation) return;
+            if (reportIsValid(schedule) && schedule.groups.every(g=>g.rows.length===0 && g.fixtures.every(f=>!f.evaluation))) {
+              report=schedule;
+              render();
+            }
+          } catch {}
+        }
+        if (attempt===generation) showNotice("連線暫時中斷，請稍後重新讀取。");
+      }
+    } finally {
+      if (generation===attempt) { btn.disabled=false; submit.disabled=false; }
+    }
+  }
+
+  $("#membership").addEventListener("click",()=>{
+    $("#entry").scrollIntoView({block:"center"});
+    if (!member()) $("#pass-code").focus({preventScroll:true});
+  });
+  $("#activation").addEventListener("submit",event=>{
+    event.preventDefault();
+    const code=$("#pass-code").value.trim().toUpperCase();
+    if (!/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{8}$/.test(code)) {
+      message("請輸入 8 碼英文與數字的組合。");
       return;
     }
-    const button = $("#refresh");
-    const now = Date.now();
-    if (button.disabled || (!explicit && now - lastRefresh < 5000)) return;
-    lastRefresh = now;
-    button.disabled = true;
-    try {
-      const fresh = await readPublishedReport(now, explicit);
-      if (!reportIsValid(fresh)) throw new Error("Invalid report");
-      if (!reportIsValid(report) || fresh.updated > report.updated ||
-          (fresh.updated === report.updated && (fresh.resultsUpdated ?? fresh.updated) > (report.resultsUpdated ?? report.updated))) {
-        report = fresh;
-        render();
-      } else if (explicit) showReportCaption();
-    } catch {
-      if (explicit || !reportIsValid(report)) showNotice(reportIsValid(report) ?
-        "目前無法重新讀取。畫面保留最近取得的報告。" : "目前無法讀取報告，請稍後再試。");
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  $("#refresh").addEventListener("click", () => refresh(true));
-  $("#fixture-date").addEventListener("change", event => {
-    selectedDate = event.target.value;
-    selected = "";
-    detailOrigin = null;
-    const now = Date.now();
-    renderFilters(now);
-    renderBoard(now);
+    message("正在驗證邀請碼…");
+    refresh(true,code);
   });
-  mobileLayout.addEventListener("change", () => {
-    detailOrigin = null;
-    if (reportIsValid(report)) renderBoard();
+  $("#sign-out").addEventListener("click",()=>{
+    const session=grant;
+    leave("已登出，倒數仍會繼續。");
+    if (session) call("logout",{session}).catch(()=>{});
   });
-  render();
-  if (online) {
-    const refreshVisible = () => { if (!document.hidden) {
-      if (reportIsValid(report) && $("#football-picks:not([hidden])")) renderPicks(Date.now());
-      refresh(false);
-    } };
-    document.addEventListener("visibilitychange", refreshVisible);
-    window.setInterval(refreshVisible, refreshInterval);
-    refreshVisible();
-  }
+  $("#refresh").addEventListener("click",()=>refresh(true));
+  $("#fixture-date").addEventListener("change",event=>{
+    if (!report) return;
+    selectedDate=event.target.value;
+    selected="";
+    detailOrigin=null;
+    renderFilters(serverNow());
+    renderBoard(serverNow());
+  });
+  mobileLayout.addEventListener("change",()=>{
+    detailOrigin=null;
+    if (report) renderBoard(serverNow());
+  });
+  const resume=()=>{
+    tick();
+    if (document.hidden || $("#refresh").disabled) return;
+    if (report) renderPicks(serverNow());
+    refresh(false);
+  };
+  document.addEventListener("visibilitychange",resume);
+  window.addEventListener("pageshow",resume);
+  window.setInterval(tick,500);
+  window.setInterval(resume,refreshInterval);
+  refresh(true);
 })();
