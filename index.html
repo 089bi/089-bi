@@ -1,94 +1,21 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant-TW">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>尊品科技｜賽前雷達</title>
-  <meta name="description" content="尊品科技賽前雷達提供 NBA、英超、歐國聯、歐冠、歐霸聯賽、西甲、德甲、義甲、法甲、挪超的賽前勝率與大小分，以及足球波膽與 NBA 讓分。">
-  <link rel="stylesheet" href="./style.css?v=20261220p">
   <meta name="referrer" content="no-referrer">
-  <script src="./dashboard.js?v=20261220p" defer></script>
+  <meta name="robots" content="noindex,nofollow">
+  <title>賽前雷達｜尊品科技</title>
+  <link rel="canonical" href="https://radar-access-089bi.deepkumquat6.chatgpt.site/">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./dashboard.js"></script>
+  <meta http-equiv="refresh" content="0;url=https://radar-access-089bi.deepkumquat6.chatgpt.site/">
 </head>
 <body>
-  <a class="skip" href="#schedule">跳到賽事列表</a>
-  <header class="topbar">
-    <div class="wrap top-inner">
-      <a class="brand" href="./index.html"><i class="brand-mark" aria-hidden="true"></i>尊品科技</a>
-      <nav aria-label="網站導覽">
-        <a class="top-link current" href="#schedule">賽事總覽</a>
-        <a class="top-link" href="#sources">資料說明</a>
-      </nav>
-      <div class="access-state">
-        <button id="membership" type="button" aria-controls="entry"><i class="clock" aria-hidden="true"></i><span id="plan-name">免費版</span><strong id="remaining">輸入邀請碼</strong></button>
-      </div>
-    </div>
-  </header>
-  <main class="wrap" id="main">
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-art" aria-hidden="true"></div>
-      <div class="hero-body">
-        <div class="report-date"><i class="calendar" aria-hidden="true"></i><span id="report-date">讀取報告日期</span></div>
-        <h1 id="hero-title">每日賽事預測<span>.</span></h1>
-        <p>主客勝率、大小分與波膽，一次查看。</p>
-        <div class="hero-meta"><span id="report-window">讀取報告期間</span><span class="meta-divider"></span><span>台灣時間 16:00 更新</span></div>
-      </div>
-    </section>
-    <section id="entry" class="entry" aria-labelledby="entry-title">
-      <div class="entry-copy">
-        <h2 id="entry-title">邀請碼登入</h2>
-        <p id="entry-help">免費版每天開放 1 場精選。輸入邀請碼即可查看所有場次。</p>
-      </div>
-      <form id="activation">
-        <div class="code-line"><input id="pass-code" type="text" autocapitalize="characters" spellcheck="false" autocomplete="off" autocorrect="off" inputmode="text" maxlength="8" required placeholder="8 碼英數邀請碼" aria-label="8 碼英數邀請碼" aria-describedby="code-hint access-message">
-          <button type="submit">開通分析</button>
-        </div>
-        <div id="code-hint">1 日・7 日・30 日版，首次登入開始計時</div>
-      </form>
-      <button id="sign-out" type="button" hidden>登出</button>
-      <div id="access-message" role="status" hidden></div>
-    </section>
-    <section id="football-picks" aria-labelledby="picks-title" hidden>
-      <div class="picks-top"><h2 id="picks-title">今日免費精選</h2><span id="pick-time"></span></div>
-      <div id="pick-list"></div>
-      <p id="pick-caption"></p>
-    </section>
-    <dialog id="pick-analysis" aria-label="精選單場分析">
-      <form method="dialog"><button type="submit" autofocus>返回精選</button></form>
-      <div class="detail"></div>
-    </dialog>
-    <section id="schedule" class="schedule" aria-labelledby="schedule-title">
-      <div class="section-head">
-        <div><h2 id="schedule-title">賽事總覽</h2><p id="count" class="board-caption" aria-live="polite">正在讀取賽事</p></div>
-        <button class="outline-button" type="button" id="refresh"><i class="refresh-icon" aria-hidden="true">↻</i> 重新讀取</button>
-      </div>
-      <div id="stale" class="status-notice" hidden role="status"></div>
-      <section id="performance" class="performance" aria-labelledby="performance-title" hidden>
-        <div class="performance-head">
-          <div><h3 id="performance-title">預測命中統計</h3><p id="performance-scope"></p></div>
-          <p id="performance-count"></p>
-        </div>
-        <div id="performance-metrics" class="performance-metrics"></div>
-      </section>
-      <div id="schedule-tools" class="schedule-tools" hidden>
-        <span class="calendar-range">前 7 天・今天・後 7 天</span>
-        <label class="date-picker" for="fixture-date"><span>比賽日期</span><select id="fixture-date"></select></label>
-      </div>
-      <div id="filters" class="filters" role="group" aria-label="依賽事篩選"></div>
-      <div class="board">
-        <div id="matches" class="match-list" aria-label="比賽場次"></div>
-        <aside id="detail" class="detail" aria-label="單場分析" hidden></aside>
-      </div>
-    </section>
-    <section id="sources" class="sources" aria-labelledby="sources-title">
-      <h2 id="sources-title">資料說明</h2>
-      <div class="source-grid">
-        <div><h3>賽程與盤口</h3><p id="odds-status">讀取資料來源</p><p class="name-source">名稱優先採用<a href="https://article.sportslottery.com.tw/zh-tw/news/live-schedule" target="_blank" rel="noopener noreferrer">台灣運彩用語</a>，其餘採台灣常用譯名。賽程依開賽資訊顯示。</p></div>
-        <div><h3>傷停與歷史</h3><p id="injury-status">讀取資料來源</p></div>
-      </div>
-      <p class="model-note">足球按 90 分鐘與補時結算，NBA 含延長賽。勝率和比分機率由模型估計。</p>
-    </section>
+  <main>
+    <p>尊品科技</p>
+    <h1>正在前往賽前雷達</h1>
+    <a href="https://radar-access-089bi.deepkumquat6.chatgpt.site/" rel="noreferrer">開啟賽前雷達 →</a>
   </main>
-  <footer class="wrap footer"><span>尊品科技</span><span id="updated">資料整理時間</span></footer>
 </body>
 </html>

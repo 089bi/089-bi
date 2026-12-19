@@ -1,4 +1,4 @@
-name: 發布公開賽前雷達
+name: 發布賽前雷達轉址頁
 
 on:
   push:
@@ -23,10 +23,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v5
-      - name: 整理網站檔案
+      - name: 僅部署轉址頁
         run: |
           mkdir _site
-          cp index.html dashboard.js report-data.js style.css pitch.jpg _site/
+          cp index.html dashboard.js style.css _site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
